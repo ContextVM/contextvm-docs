@@ -219,7 +219,13 @@ A scope is `<method>` or `<method>:<name>`. The method ends at the first `:`; th
 
 Under a scoped binding, `initialize`, `ping`, the list methods (`tools/list`, `prompts/list`, `resources/list`, `resources/templates/list`) and `resources/unsubscribe` for the client's own existing subscriptions are always allowed. Every other request method is denied unless a scope grants it. A server that enforces scopes MUST ignore scope values it does not recognize: an unrecognized scope grants nothing, so ignoring it only narrows the binding.
 
-Scope names come from capabilities the server already publishes, so servers need no separate scope list for MCP methods. Clients take names from `*/list` results or from the server's [CEP-6](/reference/ceps/cep-6) announcements. Signers SHOULD describe scopes using the server's announcements (kinds `11317` tools, `11318` resources, `11320` prompts) and `auth_scope` tags, resolved from `aud`, rather than client-supplied text.
+#### Advertising Scopes
+
+Every listed tool, prompt and resource implies its MCP scope, so `*/list` results and [CEP-6](/reference/ceps/cep-6) announcements already advertise MCP scopes. Servers advertise application-defined scopes, which no list reveals, with `auth_scope` tags (see [Discovery](#discovery)). Servers SHOULD NOT repeat MCP scopes in `auth_scope` when the client can enumerate capabilities.
+
+The exception is a server that rejects `initialize` or the list methods with `-32044` when the client cannot read its capabilities from a public announcement. The client then has no list to read, so the server MUST attach `auth_scope` tags to that rejection for the MCP scopes it will grant, such as `tools/call:create_task`. Each entry is a choice the client may request on its own. These tags only bootstrap a first grant; once authorized, the client reads names from the lists. Because the reply is encrypted, a private server can disclose its scope names to the client without publishing them to relays. A server that keeps even its scope names hidden needs an out-of-band bootstrap, such as an invitation that carries the scope.
+
+Signers SHOULD describe scopes using the server's announcements (kinds `11317` tools, `11318` resources, `11320` prompts) and `auth_scope` tags, resolved from `aud`, rather than client-supplied text. Clients that relay `auth_scope` descriptions from a direct reply MUST present them as the server's text.
 
 #### Enforcement
 
@@ -227,7 +233,7 @@ Scope names come from capabilities the server already publishes, so servers need
 - Scopes also govern ongoing deliveries. When a binding expires, or a renewal no longer covers a subscribed resource, the server MUST end that subscription and stop sending `notifications/resources/updated` for it. The transport key MUST NOT keep learning about a resource after the user's grant for it ends.
 - The server transport SHOULD filter `tools/list`, `prompts/list` and `resources/list` results down to the granted capabilities, so clients and agents only see what they can call. Filtering is presentation only. Enforcement MUST NOT depend on it, because clients can cache lists or guess names.
 - The server transport injects the granted scopes as `authScopes` (an array of strings) next to `authPubkey` in `params._meta`, so the application can check application-defined scopes. `authScopes` is absent for unrestricted bindings. Client-supplied `authScopes` MUST be removed as for `authPubkey`.
-- Clients discover capabilities hidden by filtering from the server's CEP-6 announcements or from lists fetched before authorization.
+- Clients discover capabilities hidden by filtering from `auth_scope` tags, the server's CEP-6 announcements, or lists fetched before authorization.
 
 #### Changing Scopes
 
@@ -252,11 +258,11 @@ A server that needs to act on a user's identity for a request from an unauthoriz
 }
 ```
 
-| Field          | Requirement                    | Meaning                                                                                                                                                                                                                                                                                                                   |
-| -------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `reason`       | MUST                           | One of `missing` (no binding), `expired` (binding expired), `invalid` (the presented event failed verification), `stale` (the event was signed outside the freshness window), `insufficient_scope` (the binding is valid but no scope grants the request).                                                                |
-| `max_lifetime` | MAY                            | The longest lifetime, in seconds, that the server will accept.                                                                                                                                                                                                                                                            |
-| `scope`        | MUST with `insufficient_scope` | Array of the narrowest scopes that together grant the request, for example `["tools/call:delete_file"]`. Entries are cumulative requirements, not alternatives. Servers MUST name the least-privileged sufficient scope: the named tool or prompt, or the exact resource URI, never a broader grant such as `tools/call`. |
+| Field          | Requirement                    | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                |
+| -------------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `reason`       | MUST                           | One of `missing` (no binding), `expired` (binding expired), `invalid` (the presented event failed verification), `stale` (the event was signed outside the freshness window), `insufficient_scope` (the binding is valid but no scope grants the request).                                                                                                                                                             |
+| `max_lifetime` | MAY                            | The longest lifetime, in seconds, that the server will accept.                                                                                                                                                                                                                                                                                                                                                         |
+| `scope`        | MUST with `insufficient_scope` | Array of the narrowest scopes that together grant the request, for example `["tools/call:delete_file"]`. Entries are cumulative requirements, not alternatives, and are not a catalog of requestable scopes (see [Advertising Scopes](#advertising-scopes)). Servers MUST name the least-privileged sufficient scope: the named tool or prompt, or the exact resource URI, never a broader grant such as `tools/call`. |
 
 On receiving `-32044`, a client that can ask the user for authorization:
 
@@ -269,7 +275,18 @@ Clients SHOULD coalesce concurrent `-32044` responses from the same server into 
 
 Servers MUST use `-32044` only when the transport key has no valid authorization, when the request carried an `auth` tag that failed verification (see [Server Verification](#server-verification)), or when a scoped binding does not grant the request. A request from an authorized user who is not permitted by the application's own rules (roles, accounts, ownership) to perform the operation is an application error and MUST NOT use `-32044`.
 
-Servers MAY return `-32044` for any request, including `initialize` and `tools/list`, when the whole server requires authorization.
+Servers MAY return `-32044` for any request, including `initialize` and `tools/list`, when the whole server requires authorization. A server that enforces scopes and rejects these requests MUST include `auth_scope` tags on the rejection, as described in [Advertising Scopes](#advertising-scopes):
+
+```json
+{
+  "tags": [
+    ["auth", "required"],
+    ["auth_scopes"],
+    ["auth_scope", "tools/call:create_task", "Create a task"],
+    ["auth_scope", "tools/call:list_tasks", "List your tasks"]
+  ]
+}
+```
 
 ### Discovery
 
@@ -286,13 +303,13 @@ Servers that support this CEP advertise it with an `auth` tag in [CEP-6](/refere
 }
 ```
 
-| Tag                                          | Meaning                                                                                             |
-| -------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `["auth", "required"]`                       | Some or all capabilities need an authorized transport key.                                          |
-| `["auth", "optional"]`                       | The server accepts authorization and may change behavior for authorized users.                      |
-| `["auth_max_lifetime", "<seconds>"]`         | The longest lifetime the server will accept.                                                        |
-| `["auth_scopes"]`                            | The server enforces [Scopes](#scopes).                                                              |
-| `["auth_scope", "<scope>", "<description>"]` | An application-defined scope and a human-readable description for signers. Repeated once per scope. |
+| Tag                                          | Meaning                                                                                                                                                                                            |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `["auth", "required"]`                       | Some or all capabilities need an authorized transport key.                                                                                                                                         |
+| `["auth", "optional"]`                       | The server accepts authorization and may change behavior for authorized users.                                                                                                                     |
+| `["auth_max_lifetime", "<seconds>"]`         | The longest lifetime the server will accept.                                                                                                                                                       |
+| `["auth_scopes"]`                            | The server enforces [Scopes](#scopes).                                                                                                                                                             |
+| `["auth_scope", "<scope>", "<description>"]` | An application-defined scope, or an MCP scope the client cannot enumerate (see [Advertising Scopes](#advertising-scopes)), with a human-readable description for signers. Repeated once per scope. |
 
 Clients MUST still handle `-32044` from servers that advertise nothing, as tags are hints and not authoritative ([CEP-35](/reference/ceps/informational/cep-35)).
 
