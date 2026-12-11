@@ -112,6 +112,10 @@ export default defineConfig({
                   slug: 'reference/ceps/cep-41',
                 },
                 {
+                  label: 'CEP-75: Transport Key Authorization',
+                  slug: 'reference/ceps/cep-75',
+                },
+                {
                   label: 'Informational',
                   collapsed: true,
                   items: [
