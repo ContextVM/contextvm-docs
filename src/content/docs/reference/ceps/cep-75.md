@@ -15,7 +15,7 @@ This CEP lets a ContextVM client ask the user to authorize the client's transpor
 
 The client builds an **authorization event**, a [Nostr Web Token](https://github.com/Open-Ranking/nostr-web-tokens) (kind `27519`) that names the server in `aud`, the transport key in `cnf` and an expiry in `exp`. The client asks the user's signer to sign it. The user sees which server, which key and for how long, and approves or declines once.
 
-The client attaches the signed event to a kind `25910` message as an `auth` tag. The server verifies it, treats the transport key as the user until the event expires, and exposes the user's pubkey to the MCP server as `_meta.authPubkey`. All later messages are signed only by the transport key, so the user's signer is not involved again until the authorization expires. The user can limit the authorization to specific tools, prompts and resources with `scope` claims, and the server then exposes only those capabilities to the client.
+The client attaches the signed event to a kind `25910` message as an `auth` tag. The server verifies it, treats the transport key as the user until the event expires, and exposes the user's pubkey to the MCP server as `_meta.authPubkey`. All later messages are signed only by the transport key, so the user's signer is not involved again until the authorization expires.
 
 A server that needs the user's identity tells the client with a new JSON-RPC error, `-32044 Authorization Required`, and can advertise its requirements with an `auth` discovery tag.
 
@@ -67,25 +67,25 @@ The authorization event is a Nostr Web Token (NWT) with additional required clai
 | `exp`   | MUST, exactly one | Expiry of the authorization, as a Unix timestamp string.                                                                                                                                                                                                                |
 | `iat`   | MAY, at most one  | Issued-at time. If present, verifiers use it instead of `created_at`.                                                                                                                                                                                                   |
 | `nbf`   | MAY, at most one  | Not-before time.                                                                                                                                                                                                                                                        |
-| `scope` | MAY, any number   | One granted capability each. Without any `scope` tag the authorization is unrestricted. See [Scopes](#scopes).                                                                                                                                                          |
+| `scope` | Reserved          | Reserved for a scopes extension. See below.                                                                                                                                                                                                                             |
 
 - `content` SHOULD be a human-readable statement of what the user authorizes, including the server's name when the client knows it and the expiry.
 - Clients SHOULD request the shortest lifetime that suits the session. Clients MUST NOT omit `exp`, even though NWT allows it.
 - `iss` and `sub` MAY each appear at most once and, if present, MUST equal the event `pubkey`.
 - `alt` (NIP-31) MAY be included as a plain-text fallback description.
-- Servers MUST reject an event that carries any tag other than `aud`, `cnf`, `exp`, `iat`, `nbf`, `iss`, `sub`, `alt` and `scope`, unless a CEP the server implements defines it. Servers that do not enforce [Scopes](#scopes) MUST reject an event with any `scope` tag. Both rules keep a restriction the server does not understand from silently becoming an unrestricted binding.
+- Servers MUST reject an event that carries any tag other than `aud`, `cnf`, `exp`, `iat`, `nbf`, `iss`, `sub`, `alt` and `scope`, unless a CEP the server implements defines it. A server that does not implement a scopes extension MUST reject an event with any `scope` tag. Both rules keep a restriction the server does not understand from silently becoming an unrestricted binding.
 
 ### Requesting Authorization from the User
 
 The client obtains an authorization event before it needs to act for the user, either proactively or after a server asks for it (see [Server-Requested Authorization](#server-requested-authorization)).
 
 1. The client determines the server's pubkey. It SHOULD also resolve a display name for the server from its [CEP-6](/reference/ceps/cep-6) announcement or [CEP-23](/reference/ceps/cep-23) profile, for use in `content`.
-2. The client builds an unsigned kind `27519` template with `aud` set to the server, `cnf` set to its own transport key, `created_at` set to the current time at the moment it asks the signer, and `exp` set so that `exp` minus `created_at` does not exceed the server's `auth_max_lifetime` when known, and one `scope` tag per capability it wants, if it wants a scoped authorization.
+2. The client builds an unsigned kind `27519` template with `aud` set to the server, `cnf` set to its own transport key, `created_at` set to the current time at the moment it asks the signer, and `exp` set so that `exp` minus `created_at` does not exceed the server's `auth_max_lifetime` when known.
 3. The client asks the user's signer to sign the template:
    - NIP-07: `window.nostr.signEvent(template)`.
    - NIP-46: a `sign_event` request. Clients SHOULD ask for the narrow permission `sign_event:27519` when connecting.
    - Sandboxed napplets whose only signing path is publishing (for example NAP-OUTBOX) MAY publish the template and use the signed event from the result. Kind `27519` is in the NIP-01 ephemeral range, so relays do not store it. However, publishing sends the identity, `aud` and `cnf` in plaintext to the relays, and to anyone subscribed to them, before the client can encrypt anything. Clients MUST NOT use a publishing signing path unless the user explicitly accepts that disclosure, the same as for plaintext `auth` tags (see [Presenting the Authorization Event](#presenting-the-authorization-event)). Clients SHOULD prefer a signing path that does not publish.
-4. The client MUST check that the returned event is signed by the expected identity, that its `aud`, `cnf` and `exp` tags are the ones it requested, and that its `scope` tags are a non-empty subset of the requested scopes (or absent if it requested none). Otherwise the client MUST discard it. In particular, a returned event with no `scope` tags when scopes were requested is unrestricted and MUST be discarded.
+4. The client MUST check that the returned event is signed by the expected identity and that its `aud`, `cnf` and `exp` tags are the ones it requested. Otherwise the client MUST discard it.
 5. If the user declines, the client MUST NOT retry without further user action, and continues unauthorized or reports the failure.
 
 A client SHOULD reuse an authorization event for as long as its binding is valid, and SHOULD request a new one shortly before `exp` if the session continues. A client MUST request a new authorization for each server and for each transport key; an event for one never authorizes another.
@@ -97,10 +97,9 @@ Signers that recognize kind `27519` SHOULD present it as an authorization reques
 - the requesting application,
 - the server named in `aud` (by name when the signer can resolve it, and by pubkey),
 - the expiry from `exp`,
-- the requested scopes, described as in [Scopes](#scopes),
 - the `content` text.
 
-Signers MAY let the user remove requested scopes before signing, but MUST NOT add scopes and MUST NOT remove the last one; a user who grants nothing declines instead. Signers MUST NOT treat approval of one authorization event as approval for other `aud` values. Signers MAY offer to remember approval for the same application and server, with lifetimes capped by the user. A remembered approval covers a later request only if that request's scopes are a subset of the scopes the user approved and its lifetime is within the approved cap. A request with no `scope` tags is unrestricted and exceeds any scoped approval. Any request that exceeds the remembered grant MUST be shown to the user for fresh consent.
+Signers MUST NOT treat approval of one authorization event as approval for other `aud` values. Signers MAY offer to remember approval for the same application and server, with lifetimes capped by the user. A remembered approval covers a later request only if its lifetime is within the approved cap. Any request that exceeds the remembered grant MUST be shown to the user for fresh consent.
 
 ### Presenting the Authorization Event
 
@@ -122,7 +121,7 @@ The client presents the authorization event by adding an `auth` tag to a kind `2
 
 - Clients MAY present the authorization event on the first request of a session (normally `initialize`) without waiting for the server to ask. They SHOULD do so when the server advertises `["auth", "required"]` (see [Discovery](#discovery)).
 - Clients present it on the retry after a `-32044` error.
-- Clients MUST NOT repeat the `auth` tag after the server has accepted it, except to renew the binding for the same identity: shortly before it expires, or to change its scopes (see [Changing Scopes](#changing-scopes)).
+- Clients MUST NOT repeat the `auth` tag after the server has accepted it, except to renew the binding for the same identity shortly before it expires.
 - A transport key acts for at most one identity in its lifetime. To switch identity, the client MUST generate a fresh transport key and request a new authorization for it. Requests carry no binding identifier, so rebinding a key would let a delayed request signed under one account execute as another.
 - Clients MUST attach the `auth` tag only to JSON-RPC requests (messages with both `method` and `id`). Servers MUST ignore an `auth` tag on notifications and responses: they MUST NOT create a binding from it and MUST NOT reply to it.
 
@@ -196,49 +195,6 @@ When a request comes from an authorized transport key, the server transport inje
 - `authPubkey` is absent when the transport key is unauthorized, including unknown unbound keys.
 - The server transport MUST remove any client-supplied `authPubkey` from both `params._meta` and a top-level `_meta` object before injecting its own value, so a client cannot plant a value in either location.
 
-### Scopes
-
-Scopes let the user grant a transport key only part of what they could do on a server. Support is optional for servers and is advertised with `auth_scopes` (see [Discovery](#discovery)). Clients SHOULD request scopes only from servers that advertise it.
-
-An authorization event with no `scope` tags creates an **unrestricted** binding. An event with one or more creates a **scoped** binding: every request not granted by a scope is denied.
-
-#### Scope Values
-
-A scope is `<method>` or `<method>:<name>`. The method ends at the first `:`; the rest, which may contain further `:` characters, is the name.
-
-| Scope                          | Grants                                                                                                                                                           |
-| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tools/call`                   | Every tool.                                                                                                                                                      |
-| `tools/call:<name>`            | The tool `<name>`.                                                                                                                                               |
-| `prompts/get`                  | Every prompt, and `completion/complete` for them.                                                                                                                |
-| `prompts/get:<name>`           | The prompt `<name>`, and `completion/complete` for it.                                                                                                           |
-| `resources/read`               | Every resource, and `resources/subscribe` for them.                                                                                                              |
-| `resources/read:<uri>`         | Exactly the resource `<uri>`, and `resources/subscribe` for it.                                                                                                  |
-| `resources/read:<uri-prefix>*` | Resources whose URI starts with `<uri-prefix>`, and `resources/subscribe` for them. A trailing `*` marks a prefix grant; without it, the URI must match exactly. |
-| `<namespace>:<name>`           | An application-defined scope the server advertises with `auth_scope` (for example `app:admin`). It grants no MCP method by itself; the application checks it.    |
-
-Under a scoped binding, `initialize`, `ping`, the list methods (`tools/list`, `prompts/list`, `resources/list`, `resources/templates/list`) and `resources/unsubscribe` for the client's own existing subscriptions are always allowed. Every other request method is denied unless a scope grants it. A server that enforces scopes MUST ignore scope values it does not recognize: an unrecognized scope grants nothing, so ignoring it only narrows the binding.
-
-#### Advertising Scopes
-
-Every listed tool, prompt and resource implies its MCP scope, so `*/list` results and [CEP-6](/reference/ceps/cep-6) announcements already advertise MCP scopes. Servers advertise application-defined scopes, which no list reveals, with `auth_scope` tags (see [Discovery](#discovery)). Servers SHOULD NOT repeat MCP scopes in `auth_scope` when the client can enumerate capabilities.
-
-The exception is a server that rejects `initialize` or the list methods with `-32044` when the client cannot read its capabilities from a public announcement. The client then has no list to read, so the server MUST attach `auth_scope` tags to that rejection for the MCP scopes it will grant, such as `tools/call:create_task`. Each entry is a choice the client may request on its own. These tags only bootstrap a first grant; once authorized, the client reads names from the lists. Because the reply is encrypted, a private server can disclose its scope names to the client without publishing them to relays. A server that keeps even its scope names hidden needs an out-of-band bootstrap, such as an invitation that carries the scope.
-
-Signers SHOULD describe scopes using the server's announcements (kinds `11317` tools, `11318` resources, `11320` prompts) and `auth_scope` tags, resolved from `aud`, rather than client-supplied text. Clients that relay `auth_scope` descriptions from a direct reply MUST present them as the server's text.
-
-#### Enforcement
-
-- The server transport MUST check every request from a scoped binding against its scopes before dispatch, and reject a request that is not granted with `-32044` and `reason` `insufficient_scope` (see [Server-Requested Authorization](#server-requested-authorization)).
-- Scopes also govern ongoing deliveries. When a binding expires, or a renewal no longer covers a subscribed resource, the server MUST end that subscription and stop sending `notifications/resources/updated` for it. The transport key MUST NOT keep learning about a resource after the user's grant for it ends.
-- The server transport SHOULD filter `tools/list`, `prompts/list` and `resources/list` results down to the granted capabilities, so clients and agents only see what they can call. Filtering is presentation only. Enforcement MUST NOT depend on it, because clients can cache lists or guess names.
-- The server transport injects the granted scopes as `authScopes` (an array of strings) next to `authPubkey` in `params._meta`, so the application can check application-defined scopes. `authScopes` is absent for unrestricted bindings. Client-supplied `authScopes` MUST be removed as for `authPubkey`.
-- Clients discover capabilities hidden by filtering from `auth_scope` tags, the server's CEP-6 announcements, or lists fetched before authorization.
-
-#### Changing Scopes
-
-To gain more scopes, the client requests a new authorization event with the union of its current and needed scopes (removing scopes the same way narrows the binding), and presents it as a renewal (same identity, same transport key), which replaces the binding. When the granted set changes, a server that declared `listChanged` for a capability SHOULD send the matching `notifications/tools/list_changed`, `notifications/prompts/list_changed` or `notifications/resources/list_changed`. Clients that cache lists, including stateless clients ([CEP-35](/reference/ceps/informational/cep-35)), MUST treat cached lists as hints and expect `insufficient_scope`.
-
 ### Server-Requested Authorization
 
 A server that needs to act on a user's identity for a request from an unauthorized transport key MUST reject the request with JSON-RPC error code `-32044` and message `Authorization Required`.
@@ -258,35 +214,23 @@ A server that needs to act on a user's identity for a request from an unauthoriz
 }
 ```
 
-| Field          | Requirement                    | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                |
-| -------------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `reason`       | MUST                           | One of `missing` (no binding), `expired` (binding expired), `invalid` (the presented event failed verification), `stale` (the event was signed outside the freshness window), `insufficient_scope` (the binding is valid but no scope grants the request).                                                                                                                                                             |
-| `max_lifetime` | MAY                            | The longest lifetime, in seconds, that the server will accept.                                                                                                                                                                                                                                                                                                                                                         |
-| `scope`        | MUST with `insufficient_scope` | Array of the narrowest scopes that together grant the request, for example `["tools/call:delete_file"]`. Entries are cumulative requirements, not alternatives, and are not a catalog of requestable scopes (see [Advertising Scopes](#advertising-scopes)). Servers MUST name the least-privileged sufficient scope: the named tool or prompt, or the exact resource URI, never a broader grant such as `tools/call`. |
+| Field          | Requirement | Meaning                                                                                                                                                                       |
+| -------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `reason`       | MUST        | One of `missing` (no binding), `expired` (binding expired), `invalid` (the presented event failed verification), `stale` (the event was signed outside the freshness window). |
+| `max_lifetime` | MAY         | The longest lifetime, in seconds, that the server will accept.                                                                                                                |
 
 On receiving `-32044`, a client that can ask the user for authorization:
 
-1. Requests a new authorization event from the user as described in [Requesting Authorization from the User](#requesting-authorization-from-the-user), with `exp` minus `created_at` no greater than `max_lifetime`. For `insufficient_scope`, it requests its current scopes plus exactly those in `data.scope`, and no broader scope unless the user chooses one (see [Changing Scopes](#changing-scopes)). A client MUST obtain a new event rather than resend an older one, so that it passes the freshness check.
+1. Requests a new authorization event from the user as described in [Requesting Authorization from the User](#requesting-authorization-from-the-user), with `exp` minus `created_at` no greater than `max_lifetime`. A client MUST obtain a new event rather than resend an older one, so that it passes the freshness check.
 2. Retries the original request with the `auth` tag attached.
 
 Clients MUST count retries against the original logical request, not against each response: a request is retried with a new authorization at most once. If the retry also receives `-32044`, the client MUST return the error to its caller without prompting the signer again. This prevents signing loops. One exception: if the retry fails with `reason` `stale` (for example because the user took longer to approve than the freshness window), the client MAY request one more signature for the same logical request.
 
 Clients SHOULD coalesce concurrent `-32044` responses from the same server into a single signer prompt. The client retries one waiting request with the `auth` tag and, once it succeeds, retries the others without the tag under the new binding.
 
-Servers MUST use `-32044` only when the transport key has no valid authorization, when the request carried an `auth` tag that failed verification (see [Server Verification](#server-verification)), or when a scoped binding does not grant the request. A request from an authorized user who is not permitted by the application's own rules (roles, accounts, ownership) to perform the operation is an application error and MUST NOT use `-32044`.
+Servers MUST use `-32044` only when the transport key has no valid authorization, or when the request carried an `auth` tag that failed verification (see [Server Verification](#server-verification)). A request from an authorized user who is not permitted by the application's own rules (roles, accounts, ownership) to perform the operation is an application error and MUST NOT use `-32044`.
 
-Servers MAY return `-32044` for any request, including `initialize` and `tools/list`, when the whole server requires authorization. A server that enforces scopes and rejects these requests MUST include `auth_scope` tags on the rejection, as described in [Advertising Scopes](#advertising-scopes):
-
-```json
-{
-  "tags": [
-    ["auth", "required"],
-    ["auth_scopes"],
-    ["auth_scope", "tools/call:create_task", "Create a task"],
-    ["auth_scope", "tools/call:list_tasks", "List your tasks"]
-  ]
-}
-```
+Servers MAY return `-32044` for any request, including `initialize` and `tools/list`, when the whole server requires authorization.
 
 ### Discovery
 
@@ -296,20 +240,16 @@ Servers that support this CEP advertise it with an `auth` tag in [CEP-6](/refere
 {
   "tags": [
     ["auth", "required"],
-    ["auth_max_lifetime", "86400"],
-    ["auth_scopes"],
-    ["auth_scope", "app:admin", "Manage users and server settings"]
+    ["auth_max_lifetime", "86400"]
   ]
 }
 ```
 
-| Tag                                          | Meaning                                                                                                                                                                                            |
-| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `["auth", "required"]`                       | Some or all capabilities need an authorized transport key.                                                                                                                                         |
-| `["auth", "optional"]`                       | The server accepts authorization and may change behavior for authorized users.                                                                                                                     |
-| `["auth_max_lifetime", "<seconds>"]`         | The longest lifetime the server will accept.                                                                                                                                                       |
-| `["auth_scopes"]`                            | The server enforces [Scopes](#scopes).                                                                                                                                                             |
-| `["auth_scope", "<scope>", "<description>"]` | An application-defined scope, or an MCP scope the client cannot enumerate (see [Advertising Scopes](#advertising-scopes)), with a human-readable description for signers. Repeated once per scope. |
+| Tag                                  | Meaning                                                                        |
+| ------------------------------------ | ------------------------------------------------------------------------------ |
+| `["auth", "required"]`               | Some or all capabilities need an authorized transport key.                     |
+| `["auth", "optional"]`               | The server accepts authorization and may change behavior for authorized users. |
+| `["auth_max_lifetime", "<seconds>"]` | The longest lifetime the server will accept.                                   |
 
 Clients MUST still handle `-32044` from servers that advertise nothing, as tags are hints and not authoritative ([CEP-35](/reference/ceps/informational/cep-35)).
 
@@ -327,9 +267,7 @@ A server that ends a binding before `exp` (for example on logout, or when an ope
 - **Privacy:** the `auth` tag reveals which identity controls which transport key. Sending it unencrypted publishes that link. CEP-4 encryption, and CEP-19 ephemeral gift wraps where available, avoid this.
 - **Consent:** the user's approval is the only control over which applications act for them. Signers SHOULD show the server, expiry and `content`. Blanket auto-approval of kind `27519` lets every application that can reach the signer act as the user on any server.
 - **Misleading `content`:** `content` is written by the client and may misdescribe the server. Signers SHOULD derive what they display from `aud` and `exp` rather than trust `content` alone.
-- **`_meta` spoofing:** the server transport MUST overwrite client-supplied `authPubkey` and `authScopes`, or MCP servers would trust a client's own claim.
-- **Scope stripping:** removing every `scope` tag turns a scoped authorization into an unrestricted one. Clients MUST discard such events and signers MUST NOT produce them from a scoped request.
-- **Scopes are not argument limits:** a scope grants a capability by name with any arguments. Names are chosen by the server and can be reassigned; a scope means "this name on this server", not a guarantee about behavior. Scopes limit what a transport key can do; they do not make an untrusted server safe.
+- **`_meta` spoofing:** the server transport MUST overwrite client-supplied `authPubkey`, or MCP servers would trust a client's own claim.
 - **No challenge:** this CEP relies on `cnf`, `aud`, `exp` and the freshness window instead of a server challenge. A challenge would prove that a signature was produced after the challenge was issued, which the clock checks cannot. This CEP accepts that gap (see Pre-signed events) to avoid a round trip on every new session. Unlike the bearer proofs it replaces, the event cannot be presented by any key other than the one in `cnf`.
 - **Pre-signed events:** the clock checks only bound the event's _claimed_ issuance time, which the signer chooses. They limit the claimed age of an event at first presentation and its total claimed lifetime. They cannot establish when the signature was actually produced: a signer can sign an event with a future `created_at` and hand it out early, and it becomes presentable once that time falls within the skew. Signers SHOULD refuse to sign kind `27519` events whose `created_at` or `iat` is later than their own current time plus a small skew, and SHOULD show `exp` to the user. An older `created_at` is safe to sign: it only shortens the event's usable life, and a server rejects it as `stale` if it falls outside the freshness window. A transport key holding such an event still cannot use it after `exp`.
 
