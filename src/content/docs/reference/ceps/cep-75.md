@@ -17,7 +17,7 @@ The client builds an **authorization event**, a [Nostr Web Token](https://github
 
 The client attaches the signed event to a kind `25910` message as an `authorization` tag. The server verifies it, treats the transport key as the user until the event expires, and exposes the user's pubkey to the MCP server as `_meta.authPubkey`. All later messages are signed only by the transport key, so the user's signer is not involved again until the authorization expires.
 
-A server that needs the user's identity tells the client with a new JSON-RPC error, `-32044 Authorization Required`, and can advertise its requirements with an `auth` discovery tag.
+A server that needs the user's identity tells the client with a new JSON-RPC error, `-32044 Authorization Required`, and can advertise its requirements with a `support_authorization` discovery tag.
 
 ## Motivation
 
@@ -77,7 +77,7 @@ The authorization event is a Nostr Web Token (NWT) with additional required clai
 The client obtains an authorization event before it needs to act for the user, either proactively or after a server asks for it (see [Server-Requested Authorization](#server-requested-authorization)).
 
 1. The client determines the server's pubkey. It SHOULD also resolve a display name for the server, for use in `content`, from its [CEP-6](/reference/ceps/cep-6) announcement, its [CEP-23](/reference/ceps/cep-23) profile, or the `name` discovery tag on the server's first direct message of the session ([CEP-35](/reference/ceps/informational/cep-35)). For a server that publishes no announcement, the first direct message, often a `-32044` rejection (see [Discovery](#discovery)), is the only source.
-2. The client builds an unsigned kind `27519` template with `aud` set to the server, `cnf` set to its own transport key, `created_at` set to the current time at the moment it asks the signer, and `exp` set so that `exp` minus `created_at` does not exceed the server's `auth_max_lifetime`, or 86400 seconds if the server advertises none.
+2. The client builds an unsigned kind `27519` template with `aud` set to the server, `cnf` set to its own transport key, `created_at` set to the current time at the moment it asks the signer, and `exp` set so that `exp` minus `created_at` does not exceed the server's `authorization_max_lifetime`, or 86400 seconds if the server advertises none.
 3. The client asks the user's signer to sign the template:
    - NIP-07: `window.nostr.signEvent(template)`.
    - NIP-46: a `sign_event` request. Clients SHOULD ask for the narrow permission `sign_event:27519` when connecting.
@@ -116,7 +116,7 @@ The client presents the authorization event by adding an `authorization` tag to 
 }
 ```
 
-- Clients MAY present the authorization event on the first request of a session (normally `initialize`) without waiting for the server to ask. They SHOULD do so when the server advertises `["auth", "required"]` (see [Discovery](#discovery)).
+- Clients MAY present the authorization event on the first request of a session (normally `initialize`) without waiting for the server to ask. They SHOULD do so when the server advertises `["support_authorization", "required"]` (see [Discovery](#discovery)).
 - Clients present it on the retry after a `-32044` error.
 - Clients MUST NOT repeat the `authorization` tag after the server has accepted it, except to renew the binding for the same identity shortly before it expires.
 - A transport key acts for at most one identity in its lifetime. To switch identity, the client MUST generate a fresh transport key and request a new authorization for it. Requests carry no binding identifier, so rebinding a key would let a delayed request signed under one account execute as another.
@@ -230,25 +230,25 @@ Servers MAY return `-32044` for any request, including `initialize` and `tools/l
 
 ### Discovery
 
-Servers that support this CEP advertise it with an `auth` tag in [CEP-6](/reference/ceps/cep-6) public announcements and on the first direct server-to-client message of a session, following the same rules as `support_encryption`.
+Servers that support this CEP advertise it with a `support_authorization` tag in [CEP-6](/reference/ceps/cep-6) public announcements and on the first direct server-to-client message of a session, following the same rules as `support_encryption`.
 
-A `-32044` rejection is often the first direct server-to-client message of a session. It MUST then carry the server's discovery baseline: the CEP-6 `name` tag when the server has a name, `auth`, and `auth_max_lifetime` when the server sets one. An unannounced server has no other way to tell the client what to show the user in the consent prompt.
+A `-32044` rejection is often the first direct server-to-client message of a session. It MUST then carry the server's discovery baseline: the CEP-6 `name` tag when the server has a name, `support_authorization`, and `authorization_max_lifetime` when the server sets one. An unannounced server has no other way to tell the client what to show the user in the consent prompt.
 
 ```json
 {
   "tags": [
     ["name", "Weather Server"],
-    ["auth", "required"],
-    ["auth_max_lifetime", "86400"]
+    ["support_authorization", "required"],
+    ["authorization_max_lifetime", "86400"]
   ]
 }
 ```
 
-| Tag                                  | Meaning                                                                                                 |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------- |
-| `["auth", "required"]`               | Some or all capabilities need an authorized transport key.                                              |
-| `["auth", "optional"]`               | The server accepts authorization and may change behavior for authorized users.                          |
-| `["auth_max_lifetime", "<seconds>"]` | The longest lifetime the server will accept. Without this tag, the maximum is 86400 seconds (24 hours). |
+| Tag                                           | Meaning                                                                                                 |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `["support_authorization", "required"]`       | Some or all capabilities need an authorized transport key.                                              |
+| `["support_authorization", "optional"]`       | The server accepts authorization and may change behavior for authorized users.                          |
+| `["authorization_max_lifetime", "<seconds>"]` | The longest lifetime the server will accept. Without this tag, the maximum is 86400 seconds (24 hours). |
 
 Clients MUST still handle `-32044` from servers that advertise nothing, as tags are hints and not authoritative ([CEP-35](/reference/ceps/informational/cep-35)).
 
@@ -294,7 +294,7 @@ None yet.
 ## Dependencies
 
 - [CEP-4: Encryption Support](/reference/ceps/cep-4): carries the `authorization` tag privately.
-- [CEP-6: Public Server Announcements](/reference/ceps/cep-6): announces the `auth` discovery tags and gives the server name shown to the user.
+- [CEP-6: Public Server Announcements](/reference/ceps/cep-6): announces the `support_authorization` and `authorization_max_lifetime` discovery tags and gives the server name shown to the user.
 - [CEP-8: Capability Pricing and Payment Flow](/reference/ceps/cep-8): interaction defined in [Interactions with Other CEPs](#interactions-with-other-ceps).
 - [CEP-16: Client Public Key Injection](/reference/ceps/informational/cep-16): `_meta.authPubkey` extends its injection mechanism.
 - [CEP-19: Ephemeral Gift Wraps](/reference/ceps/cep-19): optional, reduces relay persistence of encrypted messages.
