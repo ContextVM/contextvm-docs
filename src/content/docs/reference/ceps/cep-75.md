@@ -11,13 +11,11 @@ description: Lets a ContextVM client ask the user to authorize its transport key
 
 ## Abstract
 
-This CEP lets a ContextVM client ask the user to authorize the client's transport key to act on the user's behalf with one remote server.
+A user can authorize a client’s transport key to act for them with one ContextVM server. The user’s signer signs an **authorization event**, a [Nostr Web Token](https://github.com/Open-Ranking/nostr-web-tokens) (kind `27519`) that names the server (`aud`), transport key (`cnf`) and expiry (`exp`).
 
-The client builds an **authorization event**, a [Nostr Web Token](https://github.com/Open-Ranking/nostr-web-tokens) (kind `27519`) that names the server in `aud`, the transport key in `cnf` and an expiry in `exp`. The client asks the user's signer to sign it. The user sees which server, which key and for how long, and approves or declines once.
+The client attaches the event to a kind `25910` request as an `authorization` tag. The server verifies the event, binds the transport key to the user and supplies `params._meta.authPubkey` to the MCP application. While the binding is valid, the client signs subsequent messages with the transport key alone.
 
-The client attaches the signed event to a kind `25910` message as an `authorization` tag. The server verifies it, treats the transport key as the user until the event expires, and exposes the user's pubkey to the MCP server as `_meta.authPubkey`. All later messages are signed only by the transport key, so the user's signer is not involved again until the authorization expires.
-
-A server that needs the user's identity tells the client with a new JSON-RPC error, `-32044 Authorization Required`, and can advertise its requirements with a `support_authorization` discovery tag.
+Servers can advertise authorization through the `support_authorization` discovery tag. When a request needs a user identity and the key is unauthorized, the server returns `-32044 Authorization Required`.
 
 ## Motivation
 
@@ -76,16 +74,16 @@ The authorization event is a Nostr Web Token (NWT) with additional required clai
 
 The client obtains an authorization event before it needs to act for the user, either proactively or after a server asks for it (see [Server-Requested Authorization](#server-requested-authorization)).
 
-1. The client determines the server's pubkey. It SHOULD also resolve a display name for the server, for use in `content`, from its [CEP-6](/reference/ceps/cep-6) announcement, its [CEP-23](/reference/ceps/cep-23) profile, or the `name` discovery tag on the server's first direct message of the session ([CEP-35](/reference/ceps/informational/cep-35)). For a server that publishes no announcement, the first direct message, often a `-32044` rejection (see [Discovery](#discovery)), is the only source.
-2. The client builds an unsigned kind `27519` template with `aud` set to the server, `cnf` set to its own transport key, `created_at` set to the current time at the moment it asks the signer, and `exp` set so that `exp` minus `created_at` does not exceed the server's `authorization_max_lifetime`, or 86400 seconds if the server advertises none.
-3. The client asks the user's signer to sign the template:
+1. Identify the server by its pubkey. The client SHOULD look up a display name for `content` in the server’s [CEP-6 announcement](/reference/ceps/cep-6), [CEP-23 profile](/reference/ceps/cep-23), or the `name` tag on its [first direct message](/reference/ceps/informational/cep-35). That message may be a [`-32044` rejection](#discovery).
+2. Build an unsigned kind `27519` event with the server’s pubkey in `aud` and the transport pubkey in `cnf`. Set `created_at` when asking the signer. Limit `exp - created_at` to the advertised `authorization_max_lifetime`, or 86400 seconds by default.
+3. Ask the user's signer to sign the template:
    - NIP-07: `window.nostr.signEvent(template)`.
    - NIP-46: a `sign_event` request. Clients SHOULD ask for the narrow permission `sign_event:27519` when connecting.
    - Sandboxed napplets whose only signing path is publishing (for example NAP-OUTBOX) MAY publish the template and use the signed event from the result. Kind `27519` is in the NIP-01 ephemeral range, so relays do not store it. However, publishing sends the identity, `aud` and `cnf` in plaintext to the relays, and to anyone subscribed to them, before the client can encrypt anything. Clients MUST NOT use a publishing signing path unless the user explicitly accepts that disclosure, the same as for plaintext `authorization` tags (see [Presenting the Authorization Event](#presenting-the-authorization-event)). Clients SHOULD prefer a signing path that does not publish.
 4. The client MUST check that the returned event is signed by the expected identity and that its `aud`, `cnf` and `exp` tags are the ones it requested. Otherwise the client MUST discard it.
 5. If the user declines, the client MUST NOT retry without further user action, and continues unauthorized or reports the failure.
 
-A client SHOULD reuse an authorization event for as long as its binding is valid, and SHOULD request a new one shortly before `exp` if the session continues. A client MUST request a new authorization for each server and for each transport key; an event for one never authorizes another.
+A client SHOULD use the existing binding while it is valid and SHOULD renew shortly before `exp` if the session continues. Clients MUST obtain a separate authorization for each server and transport key pair.
 
 #### Signer Guidance
 
@@ -117,7 +115,7 @@ The client presents the authorization event by adding an `authorization` tag to 
 ```
 
 - Clients MAY present the authorization event on the first request of a session (normally `initialize`) without waiting for the server to ask. They SHOULD do so when the server advertises `["support_authorization", "required"]` (see [Discovery](#discovery)).
-- Clients present it on the retry after a `-32044` error.
+- After `-32044`, follow the [retry rules](#server-requested-authorization).
 - Clients MUST NOT repeat the `authorization` tag after the server has accepted it, except to renew the binding for the same identity shortly before it expires.
 - A transport key acts for at most one identity in its lifetime. To switch identity, the client MUST generate a fresh transport key and request a new authorization for it. Requests carry no binding identifier, so rebinding a key would let a delayed request signed under one account execute as another.
 - Clients MUST attach the `authorization` tag only to JSON-RPC requests (messages with both `method` and `id`). Servers MUST ignore an `authorization` tag on notifications and responses: they MUST NOT create a binding from it and MUST NOT reply to it.
@@ -163,12 +161,13 @@ On successful verification the server creates a binding from the transport key t
 - While a binding is valid, every message signed by that transport key acts for the user. Clients do not attach the `authorization` tag again.
 - A newer valid authorization event for the same transport key and the same identity replaces the binding, extending it. Servers MUST reject an authorization event whose `pubkey` differs from the identity of the transport key's current binding, or of any earlier binding of that key the server still has on record, with `reason` `invalid`.
 - When a binding expires, the server MUST treat the transport key as unauthorized.
-- Servers MAY keep bindings in memory only. A client that receives `-32044` after a server restart requests a new authorization. Such a server forgets earlier bindings on restart, so it cannot enforce the one-identity-per-transport-key rule across restarts; only the client rule in [Presenting the Authorization Event](#presenting-the-authorization-event) holds then. Servers that need the guarantee across restarts MUST persist each transport key's identity until the binding's `exp`.
+- Servers MAY keep active bindings in memory and evict them to limit storage. After eviction or loss on restart, the server treats the key as unbound. On receiving `-32044`, the client obtains a freshly signed event under the [retry rules](#server-requested-authorization), even if the previous event has time left before `exp`.
+- The client’s one-identity-per-transport-key rule still applies after eviction or restart. Servers that need to enforce it across either event MUST retain the transport key’s identity until the binding’s `exp` and persist that record across restarts.
 - An unbound transport key is unauthorized by default. A server MAY instead treat an unbound transport key as a **direct identity**, acting for itself, but only when the server already recognizes that pubkey as an identity it serves (for example a key on its allowlist or a registered account). The server cannot tell a user's long-lived key from a fresh transport key by its messages alone, so recognition MUST come from server state, never from the key's behavior. This preserves existing clients that sign with the user's key on servers that know that user.
 
 ### Exposing the Identity to the MCP Server
 
-When a request comes from an authorized transport key, the server transport injects the user's pubkey as `authPubkey` in the request's `params._meta` object, which is where MCP defines request metadata. If the request has no `params` (for example `tools/list`), the server transport creates `params` with a `_meta` object. This extends [CEP-16](/reference/ceps/informational/cep-16) `clientPubkey` injection, which current SDKs also place in `params._meta`:
+For an authorized request, the server transport writes the user’s pubkey to `params._meta.authPubkey` alongside the [CEP-16](/reference/ceps/informational/cep-16) transport identity, `clientPubkey`. It creates `params` and `_meta` if needed.
 
 ```json
 {
@@ -186,10 +185,10 @@ When a request comes from an authorized transport key, the server transport inje
 }
 ```
 
+- On every inbound request and notification, the server transport MUST strip any client-supplied `authPubkey` from both `params._meta` and top-level `_meta` before injecting metadata or forwarding the message to the application. This rule applies even when the transport injects no identity.
 - `authPubkey` is the identity of the binding, or the transport key itself when the server treats it as a direct identity.
 - `authPubkey` is absent when the transport key is unauthorized, including unknown unbound keys.
 - The server transport also injects `authPubkey` into notifications it processes from a bound transport key (for example `notifications/cancelled` or `notifications/progress`), using the binding the notification is processed under (see [Notifications from Unauthorized Keys](#notifications-from-unauthorized-keys)), so the application can attribute them.
-- The server transport MUST remove any client-supplied `authPubkey` from both `params._meta` and a top-level `_meta` object before injecting its own value, so a client cannot plant a value in either location.
 
 ### Server-Requested Authorization
 
@@ -218,11 +217,11 @@ A server that needs to act on a user's identity for a request from an unauthoriz
 On receiving `-32044`, a client that can ask the user for authorization:
 
 1. Requests a new authorization event from the user as described in [Requesting Authorization from the User](#requesting-authorization-from-the-user), with `exp` minus `created_at` no greater than `max_lifetime`. A client MUST obtain a new event rather than resend an older one, so that it passes the freshness check.
-2. Retries the original request with the `authorization` tag attached.
+2. Presents the event on the retry, or on a separate request when coalescing retries as described below.
 
-Clients MUST count retries against the original logical request, not against each response: a request is retried with a new authorization at most once. If the retry also receives `-32044`, the client MUST return the error to its caller without prompting the signer again. This prevents signing loops. Because the freshness window runs from `created_at`, which the client sets when it asks the signer, a client SHOULD NOT present an event that took longer than the window to approve, and SHOULD report the failure instead.
+Clients MUST retry each logical request with fresh authorization at most once. If the retry returns `-32044`, the client MUST pass the error to its caller without prompting again. If signer approval took longer than the freshness window, the client SHOULD report the failure and SHOULD NOT present the event.
 
-Clients SHOULD coalesce concurrent `-32044` responses from the same server into a single signer prompt. The client retries one waiting request with the `authorization` tag and, once it succeeds, retries the others without the tag under the new binding.
+Clients SHOULD coalesce concurrent `-32044` responses for the same server and transport key into one signer prompt. When the session permits it, the client SHOULD send the `authorization` tag on a cheap request such as `ping` so a slow operation does not delay the queue. Otherwise it retries one waiting request with the tag. A successful result confirms the binding. The client then retries each remaining request once without the tag. If the carrying request fails, the client returns the error to the waiting callers without prompting again.
 
 Servers MUST use `-32044` only when the transport key has no valid authorization, or when the request carried an `authorization` tag that failed verification (see [Server Verification](#server-verification)). A request from an authorized user who is not permitted by the application's own rules (roles, accounts, ownership) to perform the operation is an application error and MUST NOT use `-32044`.
 
@@ -254,16 +253,27 @@ Clients MUST still handle `-32044` from servers that advertise nothing, as tags 
 
 ### Interactions with Other CEPs
 
-- **[CEP-22](/reference/ceps/cep-22) oversized transfer and [CEP-41](/reference/ceps/cep-41) streams:** frames travel as `notifications/progress`, which cannot carry an `authorization` tag. A client MUST establish a binding with an ordinary request (for example `initialize`) before it sends a fragmented request or opens a stream that acts for the user. A server MUST NOT reassemble, dispatch or accept a transfer or stream whose `start` frame comes from a transport key with no valid binding when the operation needs authorization, and drops its frames as described in [Notifications from Unauthorized Keys](#notifications-from-unauthorized-keys). Frames of a transfer or stream that started under a valid binding are processed under that binding, as for other notifications of an accepted request.
-- **[CEP-8](/reference/ceps/cep-8) payments:** payment correlation is unchanged. Invoices, receipts and paid authorizations stay keyed by the transport key (the CEP-8 client pubkey) and the invocation, and the CEP-8 invocation identity is computed from the request as sent, before `authPubkey` is injected. Which identity is billed or credited is application-defined, using `authPubkey`. A request the server accepted under a valid binding keeps its payment if the binding expires before settlement: the server MUST NOT invalidate the payment or issue a second invoice for it. Renewing a binding does not affect paid authorizations, so a client that renews to retrieve a paid result does not pay again.
+#### Oversized transfers and streams
+
+[CEP-22](/reference/ceps/cep-22) and [CEP-41](/reference/ceps/cep-41) carry frames in `notifications/progress`, which cannot carry authorization. Before starting a fragmented request or stream on the user’s behalf, the client MUST establish a binding with an ordinary request such as `initialize`.
+
+If the operation requires authorization and the key has no valid binding at the `start` frame, the server MUST NOT accept, reassemble or dispatch the operation. It [drops the frames](#notifications-from-unauthorized-keys). For an accepted operation, the server processes all frames under the binding in effect at the start.
+
+#### Payments
+
+When an invocation requires both authorization and [CEP-8 payment](/reference/ceps/cep-8), the server MUST check authorization before pricing the invocation, issuing an invoice or returning a payment error. If authorization is missing or invalid, the server MUST return `-32044`.
+
+Invoices, receipts and paid authorizations use the transport pubkey and invocation for correlation. Compute the CEP-8 invocation identity from the request as sent, before injecting `authPubkey`. The application uses `authPubkey` to decide whom to bill or credit.
+
+If a binding expires after the server accepts a request but before settlement, the server MUST NOT invalidate the payment or issue a second invoice. Renewing the binding preserves the paid authorization, so the client can retrieve the result without paying again.
 
 ### Ending a Session
 
 Bindings end at `exp`. To end a session early, the client discards the transport key.
 
-This CEP defines no user-side revocation. Discarding the transport key is the client's decision, and kind `27519` is ephemeral, so a NIP-09 deletion has nothing to target. A user whose transport key leaks cannot cut it off before `exp`. Short lifetimes are the only mitigation; revocation is left to a future CEP.
+Discarding a transport key does not revoke a leaked copy. Kind `27519` is ephemeral, so a NIP-09 deletion cannot revoke the grant. Short lifetimes limit exposure.
 
-A server that ends a binding before `exp` (for example on logout, or when an operator removes a user) MUST remember the `id` of the authorization event that created it until that event's `exp`, and MUST reject the event if it is presented again. Otherwise the same transport key could restore the binding by resending the event.
+A server that explicitly terminates a binding before `exp` (for example on logout or when an operator removes a user) MUST remember the `id` of the authorization event that created it until that event's `exp`, and MUST reject the event if it is presented again. Capacity eviction alone does not require an ended-event record. Evicting active bindings MUST preserve any existing records of explicitly terminated events until their expiry.
 
 ## Security Implications
 
@@ -273,19 +283,15 @@ A server that ends a binding before `exp` (for example on logout, or when an ope
 - **Privacy:** the `authorization` tag reveals which identity controls which transport key. Sending it unencrypted publishes that link. CEP-4 encryption, and CEP-19 ephemeral gift wraps where available, avoid this.
 - **Consent:** the user's approval is the only control over which applications act for them. Signers should show the server, expiry and `content`. Blanket auto-approval of kind `27519` lets every application that can reach the signer act as the user on any server.
 - **Misleading `content`:** `content` is written by the client and may misdescribe the server. Signers should derive what they display from `aud` and `exp` rather than trust `content` alone.
-- **No revocation:** a leaked transport key acts as the user until `exp` (see [Ending a Session](#ending-a-session)).
-- **`_meta` spoofing:** the server transport MUST overwrite client-supplied `authPubkey`, or MCP servers would trust a client's own claim.
-- **No challenge:** this CEP relies on `cnf`, `aud`, `exp` and the freshness window instead of a server challenge. A challenge would prove that a signature was produced after the challenge was issued, which the clock checks cannot. This CEP accepts that gap (see Pre-signed events) to avoid a round trip on every new session. Unlike the bearer proofs it replaces, the event cannot be presented by any key other than the one in `cnf`.
-- **Pre-signed events:** the clock checks only bound the event's _claimed_ issuance time, `created_at`, which the signer chooses. They limit the claimed age of an event at each presentation and its total claimed lifetime. They cannot establish when the signature was actually produced: a signer can sign an event with a future `created_at` and hand it out early, and it becomes presentable once that time falls within the skew. Signers should therefore refuse kind `27519` events whose `created_at` is later than their own current time plus a small skew. An older `created_at` is safe to sign: it only shortens the event's usable life, and a server rejects it as `invalid` once it falls outside the freshness window. A transport key holding such an event still cannot use it after `exp`.
+- **Metadata spoofing:** clients can supply their own `authPubkey`. The transport MUST [strip that field](#exposing-the-identity-to-the-mcp-server) even when it has no identity to inject.
+- **Freshness and pre-signing:** omitting a server challenge saves a round trip. The freshness check bounds the age of the signed `created_at` value, but the signer chooses that value. A signer could sign a future-dated event today that passes verification later. Signers should reject timestamps ahead of their clock by more than a small skew. Older timestamps shorten the usable lifetime. Servers reject stale events as `invalid` and reject expired events at every presentation.
 
 ## Backward Compatibility
-
-This CEP is additive.
 
 - Servers that do not implement it ignore the `authorization` tag and keep treating the transport key as the identity.
 - Clients that do not implement it keep working against servers that do not require authorization. Against servers that do, they receive `-32044` instead of an application-specific error.
 - Clients that sign with the user's key keep working on servers that recognize that key as a direct identity (see [Bindings](#bindings)). Servers that require authorization and do not recognize the key return `-32044`.
-- Applications with their own login tools can migrate by reading `_meta.authPubkey` instead.
+- Applications MUST trust `params._meta.authPubkey` as a user identity only when the message arrives through a trusted transport that implements this CEP. On other paths, the field may come from the client, so applications that require a user identity must use their existing authentication mechanism.
 
 ## Reference Implementation
 
