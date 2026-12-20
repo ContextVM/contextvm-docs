@@ -46,7 +46,7 @@ The `11316` server announcement defines the standard discovery tags for a server
   "kind": 11316,
   "pubkey": "<provider-pubkey>",
   "content": {
-    "protocolVersion": "2025-07-02",
+    "protocolVersion": "2025-11-25",
     "capabilities": {
       "prompts": {
         "listChanged": true
@@ -78,6 +78,8 @@ The `11316` server announcement defines the standard discovery tags for a server
 #### Content Field Structure
 
 The `content` field contains structured server information following the [MCP specification](https://modelcontextprotocol.io/specification/2025-06-18/basic/lifecycle#initialization), it should be a JSON string.
+
+Servers that support MCP `2026-07-28` or later SHOULD also include `supportedVersions`, copied from their `server/discover` result. Clients can then skip the version probe described in the base specification. `protocolVersion` stays for clients that use `initialize`.
 
 #### Tags Field Structure
 
@@ -139,7 +141,7 @@ As in the Server Announcement event, the `content` field contains a JSON string 
 
 1. **Subscribe to Server Announcement**: Clients subscribe to kind `11316` server announcements on Nostr relays
 2. **Subscribe to Capability List Announcements**: Once the server announcement is fetched and parsed, the client can subscribe to the capability events referenced by the server's public metadata model
-3. **Initialize Connection**: Client proceeds with standard MCP initialization using the server's public key
+3. **Connect**: Client sends requests to the server's public key, using `server/discover` or `initialize` depending on the MCP version (see the [base specification](/reference/spec/ctxvm-draft-spec#mcp-protocol-versions))
 
 An alternative flow is to subscribe to all announcement events published by the server public key and fetch the public metadata in one step, instead of first fetching the server announcement and then fetching the capability lists.
 

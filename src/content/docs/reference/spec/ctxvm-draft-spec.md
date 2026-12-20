@@ -20,6 +20,9 @@ The Context Vending Machine (ContextVM) specification defines how the Nostr prot
   - [Message Structure](#message-structure)
 - [Event Kinds](#event-kinds)
 - [Server Discovery](#server-discovery)
+  - [MCP Protocol Versions](#mcp-protocol-versions)
+  - [Server Discover Request](#server-discover-request)
+  - [Server Discover Response](#server-discover-response)
   - [Client Initialization Request](#client-initialization-request)
   - [Server Initialization Response](#server-initialization-response)
   - [Client Initialized Notification](#client-initialized-notification)
@@ -106,9 +109,77 @@ There are three main actors in ContextVM architecture:
 
 ## Server Discovery
 
-You can connect to MCP servers using ContextVM by knowing their public key and the relay(s) they are listening on. This process follows the standard MCP initialization specification, with ContextVM providing the transport mechanism by embedding JSON-RPC MCP messages in the `content` field of Nostr events.
+You can connect to MCP servers using ContextVM by knowing their public key and the relay(s) they are listening on. This process follows the MCP lifecycle for the protocol version in use, with ContextVM providing the transport mechanism by embedding JSON-RPC MCP messages in the `content` field of Nostr events.
 
 **Note:** The content field of ContextVM events contains stringified MCP messages. The examples below present the content as a JSON object for readability; it must be stringified before inclusion in a Nostr event.
+
+### MCP Protocol Versions
+
+ContextVM carries both MCP protocol eras over the same event kinds:
+
+- **MCP `2026-07-28` and later:** there is no handshake. Every request carries `io.modelcontextprotocol/protocolVersion` and `io.modelcontextprotocol/clientCapabilities` in `params._meta`. Clients MAY call `server/discover` to learn the server's supported versions and capabilities.
+- **MCP `2025-11-25` and earlier:** clients use the `initialize` handshake described below.
+
+Servers SHOULD support both. A server chooses per request: a request whose `params._meta` carries a `2026-07-28` or later `protocolVersion` is served statelessly, and an `initialize` request selects the earlier behaviour for that client public key.
+
+For `2026-07-28` and later, a server MUST NOT rely on earlier messages from the same client public key to know the protocol version, the client's capabilities, or CEP negotiation tags. The client's identity still comes from the event's `pubkey`. Tags that affect a request, such as the CEP-8 `pmi` and `payment_interaction` tags, MUST be sent on that request.
+
+Nostr has no per-request status codes, so clients detect a server's version the way MCP specifies for stdio. They send `server/discover` first. A `DiscoverResult`, or an MCP error defined by `2026-07-28` such as `UnsupportedProtocolVersionError` (`-32022`), means the server supports the newer protocol. Any other error, or no response within the client's timeout, means it does not, and the client falls back to `initialize`. Clients SHOULD cache the result per server public key, and MAY skip the probe when the server's announcement lists `supportedVersions` (see [CEP-6](/reference/ceps/cep-6)).
+
+### Server Discover Request
+
+```json
+{
+  "kind": 25910,
+  "content": {
+    "jsonrpc": "2.0",
+    "id": 0,
+    "method": "server/discover",
+    "params": {
+      "_meta": {
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientCapabilities": {},
+        "io.modelcontextprotocol/clientInfo": {
+          "name": "ExampleClient",
+          "version": "1.0.0"
+        }
+      }
+    }
+  },
+  "tags": [["p", "<server-pubkey>"]]
+}
+```
+
+### Server Discover Response
+
+```json
+{
+  "kind": 25910,
+  "pubkey": "<server-pubkey>",
+  "content": {
+    "jsonrpc": "2.0",
+    "id": 0,
+    "result": {
+      "resultType": "complete",
+      "supportedVersions": ["2026-07-28"],
+      "capabilities": {
+        "tools": {}
+      },
+      "_meta": {
+        "io.modelcontextprotocol/serverInfo": {
+          "name": "ExampleServer",
+          "version": "1.0.0"
+        }
+      },
+      "ttlMs": 3600000,
+      "cacheScope": "public"
+    }
+  },
+  "tags": [["e", "<client-discover-request-id>"]]
+}
+```
+
+The initialization flow below applies to MCP `2025-11-25` and earlier.
 
 ### Client Initialization Request
 
@@ -120,7 +191,7 @@ You can connect to MCP servers using ContextVM by knowing their public key and t
     "id": 0,
     "method": "initialize",
     "params": {
-      "protocolVersion": "2025-07-02",
+      "protocolVersion": "2025-11-25",
       "capabilities": {
         "roots": {
           "listChanged": true
@@ -150,7 +221,7 @@ You can connect to MCP servers using ContextVM by knowing their public key and t
     "jsonrpc": "2.0",
     "id": 0,
     "result": {
-      "protocolVersion": "2025-07-02",
+      "protocolVersion": "2025-11-25",
       "capabilities": {
         "logging": {},
         "prompts": {
@@ -310,6 +381,13 @@ All notifications in ContextVM follow the standard MCP notification format and c
 
 Notifications are constructed according to the standard MCP notification template.
 
+For MCP `2026-07-28` and later:
+
+- **Change notifications** use `subscriptions/listen`. The listen request is an ordinary request event. The server's acknowledgement and later notifications reference it with an `e` tag and carry `io.modelcontextprotocol/subscriptionId` in `_meta`. Nostr has no connection to close, so the client ends a subscription with `notifications/cancelled`. Servers SHOULD limit active subscriptions per client public key and expire idle ones.
+- **Cancellation** is explicit: to cancel a request, the client MUST send `notifications/cancelled` with the request ID.
+- **Request-scoped notifications**, such as progress, reference the request event with an `e` tag, as in earlier versions.
+- **Lost responses** are not redelivered. The client sends the request again as a new request with a new ID. Servers that charge for or must not repeat an operation rely on their own correlation (see [CEP-8](/reference/ceps/cep-8)), not on the request ID.
+
 ## ContextVM Enhancement Proposals (CEPs)
 
 The ContextVM protocol is subject to ongoing improvements and enhancements. These improvements are managed through the ContextVM Enhancement Proposal (CEP) process, which is described in detail in the [CEP Guidelines](https://docs.contextvm.org/spec/cep-guidelines/)
@@ -333,7 +411,7 @@ sequenceDiagram
     participant Relays
     participant MCP Server
 
-    note over MCP Client, MCP Server: MCP Initialization over Relays
+    note over MCP Client, MCP Server: MCP Initialization over Relays (2025-11-25 and earlier)
 
     MCP Client->>Relays: Publish kind 25910 (initialize request)
     Relays->>MCP Server: Deliver MCP initialize message
@@ -349,4 +427,23 @@ sequenceDiagram
     Relays->>MCP Server: Deliver MCP tools/list request
     MCP Server->>Relays: Publish kind 25910 (tools/list response)
     Relays-->>MCP Client: Deliver MCP tools/list response
+```
+
+With MCP `2026-07-28` and later there is no initialization step. A client MAY send `server/discover` first, and every request carries its own metadata:
+
+```mermaid
+sequenceDiagram
+    participant MCP Client
+    participant Relays
+    participant MCP Server
+
+    MCP Client->>Relays: Publish kind 25910 (server/discover, optional)
+    Relays->>MCP Server: Deliver server/discover
+    MCP Server->>Relays: Publish kind 25910 (DiscoverResult)
+    Relays-->>MCP Client: Deliver DiscoverResult
+
+    MCP Client->>Relays: Publish kind 25910 (tools/call with _meta)
+    Relays->>MCP Server: Deliver tools/call
+    MCP Server->>Relays: Publish kind 25910 (tools/call result)
+    Relays-->>MCP Client: Deliver tools/call result
 ```
