@@ -112,6 +112,12 @@ This means the default model is:
 - later feature-specific tags are interpreted as message-local or response-local metadata
 - only feature-specific CEPs that say otherwise define later tags as updates to learned session discovery state
 
+### MCP 2026-07-28 and later
+
+MCP `2026-07-28` does not let servers rely on earlier requests to establish context. For requests that use that version or later, clients send their discovery and negotiation tags on every request (see the [base specification](/reference/spec/ctxvm-draft-spec#mcp-protocol-versions)). The first-message baseline therefore does not apply to tags sent by clients, and servers keep no per-client baseline.
+
+Server-to-client discovery is unchanged: servers may still replay discovery tags on their first direct message, and clients may learn and cache them.
+
 ## Tag Handling Rules
 
 ### Known tags
