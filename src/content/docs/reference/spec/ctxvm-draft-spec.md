@@ -124,7 +124,7 @@ Servers SHOULD support both. A server chooses per request: a request whose `para
 
 For `2026-07-28` and later, a server MUST NOT rely on earlier messages from the same client public key to know the protocol version, the client's capabilities, or CEP negotiation tags. The client's identity still comes from the event's `pubkey`. Tags that affect a request, such as the CEP-8 `pmi` and `payment_interaction` tags, MUST be sent on that request.
 
-Nostr has no per-request status codes, so clients detect a server's version the way MCP specifies for stdio. They send `server/discover` first. A `DiscoverResult`, or an MCP error defined by `2026-07-28` such as `UnsupportedProtocolVersionError` (`-32022`), means the server supports the newer protocol. Any other error, or no response within the client's timeout, means it does not, and the client falls back to `initialize`. Clients SHOULD cache the result per server public key, and MAY skip the probe when the server's announcement lists `supportedVersions` (see [CEP-6](/reference/ceps/cep-6)).
+Nostr has no per-request status codes, so clients detect a server's version the way MCP specifies for stdio. They send `server/discover` first. A `DiscoverResult`, or an MCP error defined by `2026-07-28` such as `UnsupportedProtocolVersionError` (`-32022`), means the server supports the newer protocol. Any other JSON-RPC error, such as `-32601` (method not found), means it does not, and the client falls back to `initialize`. No response means the server is unreachable, as with any other request. Clients SHOULD cache the result per server public key, and MAY skip the probe when the server's announcement lists `supportedVersions` (see [CEP-6](/reference/ceps/cep-6)).
 
 ### Server Discover Request
 

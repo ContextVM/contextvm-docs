@@ -116,7 +116,7 @@ This means the default model is:
 
 MCP `2026-07-28` servers must not rely on earlier requests to establish context. For requests that use that version or later:
 
-- Clients MUST send the negotiation tags that affect a request on that request. The first-message baseline does not apply to client negotiation tags.
+- Clients MUST send their discovery and negotiation tags on every request. The first-message baseline does not apply to tags sent by clients.
 - Servers do not keep a per-client negotiation baseline.
 - Server-to-client discovery is unchanged. Servers MAY still replay discovery tags on their first direct message, and clients MAY learn and cache them.
 
