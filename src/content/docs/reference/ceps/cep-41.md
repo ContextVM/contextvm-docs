@@ -209,7 +209,8 @@ Rules:
 - `nonce` MUST identify the probe uniquely within the stream.
 - Receivers SHOULD enforce a local maximum nonce size of `64 bytes` and MAY reject, ignore, or abort on oversized nonces.
 - `ping` carries no stream payload.
-- Stream `ping` frames belong to this CEP. MCP `2026-07-28` removing the MCP `ping` method does not affect them.
+
+MCP `2026-07-28` removed the MCP `ping` method. That does not affect these stream frames.
 
 #### `pong` Frame
 

@@ -120,11 +120,11 @@ ContextVM carries both MCP protocol eras over the same event kinds:
 - **MCP `2026-07-28` and later:** there is no handshake. Every request carries `io.modelcontextprotocol/protocolVersion` and `io.modelcontextprotocol/clientCapabilities` in `params._meta`. Clients MAY call `server/discover` to learn the server's supported versions and capabilities.
 - **MCP `2025-11-25` and earlier:** clients use the `initialize` handshake described below.
 
-Servers SHOULD support both. A server chooses per request: a request whose `params._meta` carries a `2026-07-28` or later `protocolVersion` is served statelessly, and an `initialize` request selects the earlier behaviour for that client public key.
+Servers MAY support both. A server chooses per request: a request whose `params._meta` carries a `2026-07-28` or later `protocolVersion` is served statelessly, and an `initialize` request selects the earlier behaviour for that client public key.
 
-For `2026-07-28` and later, a server MUST NOT rely on earlier messages from the same client public key to know the protocol version, the client's capabilities, or CEP negotiation tags. The client's identity still comes from the event's `pubkey`. Tags that affect a request, such as the CEP-8 `pmi` and `payment_interaction` tags, MUST be sent on that request.
+For `2026-07-28` and later, a server MUST NOT rely on earlier messages from the same client public key to know the protocol version, the client's capabilities, or CEP negotiation tags. The client's identity still comes from the event's `pubkey`. Clients MUST send their discovery and negotiation tags, such as the CEP-8 `pmi` and `payment_interaction` tags, on every request.
 
-Nostr has no per-request status codes, so clients detect a server's version the way MCP specifies for stdio. They send `server/discover` first. A `DiscoverResult`, or an MCP error defined by `2026-07-28` such as `UnsupportedProtocolVersionError` (`-32022`), means the server supports the newer protocol. Any other JSON-RPC error, such as `-32601` (method not found), means it does not, and the client falls back to `initialize`. No response means the server is unreachable, as with any other request. Clients SHOULD cache the result per server public key, and MAY skip the probe when the server's announcement lists `supportedVersions` (see [CEP-6](/reference/ceps/cep-6)).
+Nostr has no per-request status codes, so, as on stdio, clients send `server/discover` first. A `DiscoverResult`, or a recognized `2026-07-28` error such as `UnsupportedProtocolVersionError` (`-32022`) listing the supported versions, means the server supports the newer protocol. Any other JSON-RPC error, such as `-32601` (method not found), means it does not, and the client falls back to `initialize`. No response means the server is unreachable, as with any other request. Unlike stdio, silence is not treated as a sign of an older server. Clients SHOULD cache the result per server public key, and MAY skip the probe when the server's announcement lists `supportedVersions` (see [CEP-6](/reference/ceps/cep-6)).
 
 ### Server Discover Request
 
@@ -383,10 +383,10 @@ Notifications are constructed according to the standard MCP notification templat
 
 For MCP `2026-07-28` and later:
 
-- **Change notifications** use `subscriptions/listen`. The listen request is an ordinary request event. The server's acknowledgement and later notifications reference it with an `e` tag and carry `io.modelcontextprotocol/subscriptionId` in `_meta`. Nostr has no connection to close, so the client ends a subscription with `notifications/cancelled`. Servers SHOULD limit active subscriptions per client public key and expire idle ones.
-- **Cancellation** is explicit: to cancel a request, the client MUST send `notifications/cancelled` with the request ID.
+- **Change notifications** use `subscriptions/listen`. The listen request is an ordinary request event. The server's acknowledgement and later notifications reference it with an `e` tag and carry `io.modelcontextprotocol/subscriptionId` in `_meta`. Nostr has no connection to close, so the client ends a subscription with `notifications/cancelled`. Servers SHOULD limit active subscriptions per client public key. A server that ends a subscription SHOULD send the `subscriptions/listen` result, so the client knows to listen again.
+- **Cancellation** is explicit: to cancel a request, the client MUST send `notifications/cancelled` with the JSON-RPC ID it used for that request.
 - **Request-scoped notifications**, such as progress, reference the request event with an `e` tag, as in earlier versions.
-- **Lost responses** are not redelivered. The client sends the request again as a new request with a new ID. Servers that charge for or must not repeat an operation rely on their own correlation (see [CEP-8](/reference/ceps/cep-8)), not on the request ID.
+- **Retries**: if a response is lost, a client that retries sends a new request with a new ID, which is a new request event. Servers that charge for an operation, or must not repeat it, rely on their own correlation (see [CEP-8](/reference/ceps/cep-8)), not on the request ID.
 
 ## ContextVM Enhancement Proposals (CEPs)
 
