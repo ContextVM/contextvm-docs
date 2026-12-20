@@ -64,7 +64,7 @@ Before hashing, implementations **MUST** normalize `inputSchema` and `outputSche
 4. Remove vendor-extension fields whose keys begin with `x-` at every nesting level
 5. Preserve all other keywords exactly as provided
 
-`$schema` is removed because it names the JSON Schema dialect, not the tool's structure. MCP SDKs declare different dialects (for example draft-07 or 2020-12), and keeping it would give the same tool a different hash on each SDK version.
+`$schema` is removed because MCP SDKs declare different JSON Schema dialects for the same tool (for example draft-07 or 2020-12). Keeping it would give the same tool a different hash depending on the SDK version.
 
 This normalization applies only to the JSON Schemas included in the hash payload. It does **not** modify the actual tool definition returned by `tools/list`.
 
