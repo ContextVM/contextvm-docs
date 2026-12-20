@@ -219,7 +219,7 @@ When sent on the first direct client-to-server message of a session, these `pmi`
 
 Clients that prefer `explicit_gating` SHOULD also include `payment_interaction` on that first direct request so the server can apply the session's negotiated payment interaction behavior from the start.
 
-For MCP `2026-07-28` and later, clients SHOULD include their `pmi` tags on every priced request, and servers MUST NOT rely on `pmi` tags sent on earlier requests.
+For MCP `2026-07-28` and later, clients send their `pmi` tags on every request (see the [base specification](/reference/spec/ctxvm-draft-spec#mcp-protocol-versions)), and servers MUST NOT rely on `pmi` tags sent on earlier requests.
 
 ### Payment Interaction Negotiation
 
@@ -242,14 +242,16 @@ In stateless operation, `payment_interaction` follows the first-message exchange
 
 #### MCP 2026-07-28 and later
 
-Requests that use MCP `2026-07-28` or later are stateless: a server must not rely on earlier requests from the same client. For these requests:
+MCP `2026-07-28` does not let a server rely on earlier requests from the same client. For requests on that version or later:
 
-- A client that wants `explicit_gating` MUST include `payment_interaction=explicit_gating` on every priced request. Without the tag, the request uses `transparent`.
+- A client that wants `explicit_gating` MUST include `payment_interaction=explicit_gating` on every request. Without the tag, the request uses `transparent`.
 - The server decides the effective mode from that request alone and keeps no per-client mode.
-- If the server accepts `explicit_gating`, its response to that request MUST carry a `payment_interaction=explicit_gating` tag. If it does not support it, it rejects the request with the `-32602` error described below.
+- If the server accepts `explicit_gating`, its response to that request MUST carry a `payment_interaction=explicit_gating` tag. If it does not support it, it rejects the request with `-32602 Invalid params`, as described in [JSON-RPC error when `explicit_gating` is unsupported](#json-rpc-error-when-explicit_gating-is-unsupported).
 - Session-level semantics, first-message disclosure and mid-session updates in this section apply only to MCP `2025-11-25` and earlier.
 
-MCP `2026-07-28` also adds multi round-trip requests, where the server answers `input_required` and the client retries with the requested input. Their `inputRequests` can only carry elicitation, sampling or roots requests, so explicit gating keeps the `Payment Required` error. A future revision could carry payment over that flow; any `requestState` used for payment would then need integrity protection and single-use enforcement on the server.
+MCP `2026-07-28` reserves error codes `-32020` to `-32099` for codes it defines, and forbids `-32042`. The `Payment Required` (`-32042`) and `Payment Pending` (`-32043`) errors therefore cannot be sent on these requests. Which codes or mechanism replace them is not settled yet. One option is a multi round-trip request: the server answers `input_required` with a URL-mode elicitation for the payment step, although that cannot carry `payment_options`.
+
+Multi round-trip retries add `inputResponses` and `requestState` to `params`. Unless the invocation identity also excludes them, each round is a new invocation and is charged again.
 
 #### Effective mode disclosure and lifecycle negotiation
 
@@ -712,14 +714,12 @@ Servers MUST atomically claim or consume one matching paid authorization before 
 
 A paid authorization grants permission for execution; it does not by itself guarantee replay of the completed result. If the invocation is executed and the resulting response is not received by the client because of transport loss, relay behavior, client disconnect, or another delivery failure, this CEP does not require the server to replay the completed result. A later matching invocation for which no unused paid authorization remains MAY be treated as unpaid and MAY receive a fresh `Payment Required` error, unless server-specific policy provides another remedy.
 
-#### Re-sent requests in MCP 2026-07-28
+#### Re-sent requests
 
-MCP `2026-07-28` removes response redelivery. When a response is lost, the client sends the request again with a new JSON-RPC `id`, which over ContextVM is a new request event.
+If a response is lost, a client that retries sends a new request with a new JSON-RPC `id`, which over ContextVM is a new request event.
 
 - **Transparent lifecycle:** a new request event is a new invocation and may be charged again. Republishing the same signed event, with the same event id, stays idempotent as described above.
-- **Explicit gating lifecycle:** the re-sent request has the same canonical invocation identity, so it matches an unused paid authorization and the client does not pay twice for one execution. Whether a completed result is returned again remains server policy, as described above.
-
-Clients that need at most one charge per invocation across re-sent requests SHOULD use explicit gating.
+- **Explicit gating lifecycle:** the re-sent request has the same canonical invocation identity. If no paid authorization has been claimed yet, for example because the `Payment Required` response was lost, it claims the existing authorization and the client does not pay twice. If the paid execution already happened and only its result was lost, no unused authorization remains, so the server answers `Payment Required` again unless its policy returns the completed result.
 
 ## Backward Compatibility
 
