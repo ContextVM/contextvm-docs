@@ -110,6 +110,7 @@ Where `<mode>` is one of:
 - Clients SHOULD send at most one `payment_interaction` tag on the first direct client-to-server message of a session. The tag expresses the requested effective lifecycle for the session, not a list of all lifecycles the client supports. Clients MUST NOT rely on the presence of multiple `payment_interaction` tags to express an ordered preference list.
 - When present on that first direct message, it participates in the session discovery baseline described by [CEP-35: Stateless Session Discovery and Capability Learning](/reference/ceps/informational/cep-35).
 - If omitted, `transparent` is the default.
+- For MCP `2026-07-28` and later, the tag applies per request, not per session. See [MCP 2026-07-28 and later](#mcp-2026-07-28-and-later).
 - Servers MAY advertise supported interaction semantics in initialization responses or public announcements using the same tag format. Because `transparent` is the default compatibility baseline, a server that supports `explicit_gating` MAY advertise support by including a `payment_interaction=explicit_gating` tag in its public announcement, initialization response, or first direct response. Such advertisement means explicit gating is available as an opt-in mode; it does not make explicit gating the effective lifecycle unless the client requests it and the server accepts it for the session.
 
 #### `change` Tag (optional)
@@ -218,6 +219,8 @@ When sent on the first direct client-to-server message of a session, these `pmi`
 
 Clients that prefer `explicit_gating` SHOULD also include `payment_interaction` on that first direct request so the server can apply the session's negotiated payment interaction behavior from the start.
 
+For MCP `2026-07-28` and later, clients SHOULD include their `pmi` tags on every priced request, and servers MUST NOT rely on `pmi` tags sent on earlier requests.
+
 ### Payment Interaction Negotiation
 
 CEP-8 defines an optional session-level negotiation surface for how payment-gated invocations are exposed by the transport.
@@ -236,6 +239,17 @@ This CEP defines `payment_interaction` as a session-level negotiation tag.
 - `explicit_gating` means payment is surfaced as a JSON-RPC error response to the invocation. The paid result is returned only if the client later sends a matching invocation after payment authorization is available.
 
 In stateless operation, `payment_interaction` follows the first-message exchange and capability-learning rules described by [CEP-35: Stateless Session Discovery and Capability Learning](/reference/ceps/informational/cep-35). Clients that want `explicit_gating` in stateless operation SHOULD request it on the first direct invocation event of the session.
+
+#### MCP 2026-07-28 and later
+
+Requests that use MCP `2026-07-28` or later are stateless: a server must not rely on earlier requests from the same client. For these requests:
+
+- A client that wants `explicit_gating` MUST include `payment_interaction=explicit_gating` on every priced request. Without the tag, the request uses `transparent`.
+- The server decides the effective mode from that request alone and keeps no per-client mode.
+- If the server accepts `explicit_gating`, its response to that request MUST carry a `payment_interaction=explicit_gating` tag. If it does not support it, it rejects the request with the `-32602` error described below.
+- Session-level semantics, first-message disclosure and mid-session updates in this section apply only to MCP `2025-11-25` and earlier.
+
+MCP `2026-07-28` also adds multi round-trip requests, where the server answers `input_required` and the client retries with the requested input. Their `inputRequests` can only carry elicitation, sampling or roots requests, so explicit gating keeps the `Payment Required` error. A future revision could carry payment over that flow; any `requestState` used for payment would then need integrity protection and single-use enforcement on the server.
 
 #### Effective mode disclosure and lifecycle negotiation
 
@@ -698,6 +712,15 @@ Servers MUST atomically claim or consume one matching paid authorization before 
 
 A paid authorization grants permission for execution; it does not by itself guarantee replay of the completed result. If the invocation is executed and the resulting response is not received by the client because of transport loss, relay behavior, client disconnect, or another delivery failure, this CEP does not require the server to replay the completed result. A later matching invocation for which no unused paid authorization remains MAY be treated as unpaid and MAY receive a fresh `Payment Required` error, unless server-specific policy provides another remedy.
 
+#### Re-sent requests in MCP 2026-07-28
+
+MCP `2026-07-28` removes response redelivery. When a response is lost, the client sends the request again with a new JSON-RPC `id`, which over ContextVM is a new request event.
+
+- **Transparent lifecycle:** a new request event is a new invocation and may be charged again. Republishing the same signed event, with the same event id, stays idempotent as described above.
+- **Explicit gating lifecycle:** the re-sent request has the same canonical invocation identity, so it matches an unused paid authorization and the client does not pay twice for one execution. Whether a completed result is returned again remains server policy, as described above.
+
+Clients that need at most one charge per invocation across re-sent requests SHOULD use explicit gating.
+
 ## Backward Compatibility
 
 This CEP introduces no breaking changes to the existing protocol:
@@ -708,6 +731,7 @@ This CEP introduces no breaking changes to the existing protocol:
 - **Optional participation**: Both providers and clients can choose to participate in pricing
 - **Transparent compatibility**: If `explicit_gating` is not negotiated, implementations use the transparent notification lifecycle
 - **Explicit gating is opt-in**: Clients that do not request `explicit_gating` are not required to handle `Payment Required` or `Payment Pending` invocation errors
+- **MCP 2026-07-28**: per-request negotiation applies only to requests that use that version or later. Sessions on earlier MCP versions behave as before.
 
 ## Reference Implementation
 
