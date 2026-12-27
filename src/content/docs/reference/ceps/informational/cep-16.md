@@ -46,7 +46,7 @@ const transport = new NostrServerTransport({
 When a new message is received from a client and `injectClientPubkey` is enabled:
 
 1. The server transport extracts the client's public key from the Nostr event
-2. The transport embeds the `clientPubkey` field in the message's `_meta` field
+2. The transport embeds the `clientPubkey` field in the request's `params._meta` object
 3. The modified request is then passed to the underlying server
 
 The injected metadata follows this structure:
@@ -58,17 +58,17 @@ The injected metadata follows this structure:
   "method": "tools/call",
   "params": {
     "name": "example_tool",
-    "arguments": {}
-  },
-  "_meta": {
-    "clientPubkey": "<client-public-key-hex>"
+    "arguments": {},
+    "_meta": {
+      "clientPubkey": "<client-public-key-hex>"
+    }
   }
 }
 ```
 
 ### Metadata Field Integration
 
-The `_meta` field is a [general-purpose metadata container](https://modelcontextprotocol.io/specification/2025-11-25/basic/index#meta) already used by MCP servers for `progressToken` and other metadata. The `clientPubkey` is added to this existing structure, ensuring compatibility with current implementations.
+`params._meta` is the [general-purpose metadata container](https://modelcontextprotocol.io/specification/2025-11-25/basic/index#meta) on MCP request parameters, already used for `progressToken` and other metadata. The `clientPubkey` is added to this existing structure, ensuring compatibility with current implementations.
 
 ## Implementation Details
 
