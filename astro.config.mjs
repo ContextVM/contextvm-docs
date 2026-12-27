@@ -148,6 +148,10 @@ export default defineConfig({
                       slug: 'reference/ts-sdk/core/constants',
                     },
                     {
+                      label: 'Authorization',
+                      slug: 'reference/ts-sdk/core/authorization',
+                    },
+                    {
                       label: 'Interfaces',
                       slug: 'reference/ts-sdk/core/interfaces',
                     },
@@ -354,6 +358,16 @@ export default defineConfig({
                 {
                   label: 'Enable Encrypted Communication',
                   slug: 'how-to/encryption',
+                },
+              ],
+            },
+            {
+              label: 'Transport Key Authorization',
+              collapsed: true,
+              items: [
+                {
+                  label: 'Authorize Users with Transport Keys',
+                  slug: 'how-to/transport-key-authorization',
                 },
               ],
             },

@@ -97,4 +97,5 @@ A reference implementation can be found in the [ContextVM SDK Nostr server trans
 
 ## Related Specification
 
+- [CEP-75: Transport Key Authorization](/reference/ceps/cep-75): extends this mechanism with `params._meta.authPubkey` (the user identity a transport key acts for). Unlike `clientPubkey`, `authPubkey` is only a trustworthy user identity when received through a transport that implements CEP-75 and strips client-supplied values.
 - MCP General Fields: [Metadata](https://modelcontextprotocol.io/specification/2025-11-25/basic/index#meta)
