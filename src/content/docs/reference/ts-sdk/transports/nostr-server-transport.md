@@ -53,6 +53,8 @@ export interface NostrServerTransportOptions extends BaseNostrTransportOptions {
    * @default false
    */
   injectRequestEventId?: boolean;
+  /** CEP-75 transport key authorization configuration. */
+  authorization?: TransportAuthorizationOptions;
 }
 ```
 
@@ -69,6 +71,7 @@ export interface NostrServerTransportOptions extends BaseNostrTransportOptions {
 - **`isCapabilityExcluded`**: (Optional) A dynamic capability exclusion callback that receives a capability exclusion pattern and returns `true` to bypass pubkey authorization for that capability. Can be async. Evaluated after static `excludedCapabilities`.
 - **`injectClientPubkey`**: (Optional) If `true`, the transport will inject the client's public key into the `params._meta` field of requests passed to the underlying server. Defaults to `false`.
 - **`injectRequestEventId`**: (Optional) If `true`, the transport will inject the inbound Nostr request event ID into the `params._meta` field of incoming request messages. This enables middleware and tools to access the original Nostr event that triggered the request, including the event's pubkey and full event data through `getNostrRequestEvent()`. Defaults to `false`.
+- **`authorization`**: (Optional) Enables [CEP-75 Transport Key Authorization](/reference/ceps/cep-75) and injects `params._meta.authPubkey`. See [Transport Key Authorization](#transport-key-authorization-cep-75).
 
 ## CEP-23 Server Profile Publication
 
@@ -473,6 +476,43 @@ The capability exclusion feature provides enhanced security policy flexibility b
 3. **Backward Compatibility**: Gradually introduce stricter security policies while maintaining compatibility with existing clients.
 
 4. **Tiered Access**: Create different levels of access where certain capabilities are available to all clients, while others require explicit authorization.
+
+## Transport Key Authorization (CEP-75)
+
+Configure `authorization` to let clients bind a session transport key to a user identity key on your server. For step-by-step configuration, allowlist interaction and `withClientPayments` notes, see [How-to: Transport Key Authorization](/how-to/transport-key-authorization) and [CEP-75](/reference/ceps/cep-75).
+
+### `TransportAuthorizationOptions`
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `mode` | `'required' \| 'optional'` | — (required) | `'required'` rejects unbound requests with `-32044` (and drops non-lifecycle notifications from unbound keys); `'optional'` accepts bindings and exposes identity without demanding it. |
+| `maxLifetimeSeconds` | `number` | `86400` | Longest accepted `exp - created_at` in seconds. Advertised in `authorization_max_lifetime` and `error.data.max_lifetime`. |
+| `maxBindings` | `number` | `10000` | LRU cap on stored bindings; eviction treats a key as unbound until it re-authorizes. |
+| `requiresAuthorization` | `(message: JSONRPCMessage) => boolean` | `() => true` | Decides which requests require a binding in `'required'` mode. Notifications from unbound keys still follow CEP-75 drop rules. |
+| `isDirectIdentity` | `(pubkey: string) => boolean \| Promise<boolean>` | allowlist / `isPubkeyAllowed` membership | Recognizes an unbound signing key as itself a valid identity (direct-key clients). Must come from server state. |
+| `rejectionReplyLimit` | `{ perKeyPerMinute?: number; totalPerMinute?: number }` | `{ perKeyPerMinute: 10, totalPerMinute: 600 }` | Budget for sending encrypted `-32044` replies. Requests over budget are still rejected (never dispatched), but silently. |
+
+### Methods and types
+
+`TransportAuthorizationOptions` and `ServerMessageContext` are exported from `@contextvm/sdk`.
+
+| Method / type member | Signature | Description |
+| --- | --- | --- |
+| `endAuthorizationBinding` | `(transportPubkey: string) => boolean` | Ends a transport key's binding before `exp`. Returns `true` only when an active binding was ended. |
+| `endAuthorizationForIdentity` | `(identityPubkey: string) => string[]` | Ends all active bindings acting for an identity and returns their transport keys. |
+| `getAuthorizedIdentity` | `(transportPubkey: string) => string \| undefined` | Returns the bound identity of a valid binding, or `undefined`. |
+| `ServerMessageContext` | `{ clientPubkey: string; authPubkey?: string }` | Context passed to `onmessageWithContext(message, ctx)`. |
+
+`inboundMiddleware` context also includes `authPubkey?: string`.
+
+### Behavior rules
+
+- Client-supplied `authPubkey` is always stripped from `params._meta` and top-level `_meta` on every inbound request and notification — even when `authorization` is not configured.
+- Binding and verification run before `AuthorizationPolicy` (`allowedPublicKeys`, `isPubkeyAllowed`, `excludedCapabilities`). Those checks receive the **effective identity** (bound identity, or transport key for a recognized direct identity), so `allowedPublicKeys` lists user identities.
+- `params._meta.authPubkey` is injected for bound and direct identities independently of `injectClientPubkey` (`clientPubkey` still requires `injectClientPubkey: true` and remains the transport key).
+- In `'optional'` mode a missing binding is accepted, but a presented `authorization` tag that fails verification is still rejected with `-32044` (`reason: 'invalid'`).
+- `-32044` replies include `name` (when configured), `support_authorization` and `authorization_max_lifetime` tags. Public announcements also carry `support_authorization` and `authorization_max_lifetime`.
+- Ended bindings remember ended authorization event IDs until `exp` (and block pre-end older events) so replaying the pre-end event cannot restore the session.
 
 ## Client Public Key Injection
 

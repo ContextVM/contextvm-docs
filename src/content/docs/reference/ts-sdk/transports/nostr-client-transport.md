@@ -34,6 +34,8 @@ export interface NostrTransportOptions extends Omit<
   discoveryRelayUrls?: string[];
   fallbackOperationalRelayUrls?: string[];
   isStateless?: boolean;
+  /** CEP-75 transport key authorization configuration. */
+  authorization?: ClientAuthorizationOptions;
 }
 ```
 
@@ -42,6 +44,7 @@ export interface NostrTransportOptions extends Omit<
 - **`discoveryRelayUrls`** (optional): Relay URLs used only for CEP-17 relay-list discovery when no operational relays are explicitly configured.
 - **`fallbackOperationalRelayUrls`** (optional): Non-authoritative operational relays that are probed in parallel with CEP-17 discovery when no explicit relays or `nprofile` hints are available.
 - **`isStateless`** (optional): When set to `true`, enables stateless mode for the client transport. In stateless mode, the client emulates the server's initialize response without requiring a full server initialization roundtrip. This enables faster startup and reduced network overhead. Default is `false`.
+- **`authorization`** (optional): Enables [CEP-75](/reference/ceps/cep-75) user authorization for a transport key. See [Transport Key Authorization](#transport-key-authorization-cep-75).
 
 When `discoveryRelayUrls` is omitted, the transport uses the SDK bootstrap relay defaults for CEP-17 discovery.
 
@@ -116,6 +119,43 @@ This keeps the active relay set minimal and avoids automatically merging every p
 3.  **Event Processing**: The transport listens for incoming events. When an event is received, it is decrypted (if necessary) and converted back into a JSON-RPC message.
     - If the message is a **response** (correlated by the original event ID), it is passed to the MCP client to resolve the pending request.
     - If the message is a **notification**, it is emitted through the `onmessage` handler.
+
+## Transport Key Authorization (CEP-75)
+
+Pass `authorization` to let a user identity signer authorize the transport key to act for the user on the target server. The transport's own `signer` signs Nostr traffic as the transport key; `authorization.signer` signs only the kind `27519` authorization event. Keep the transport key stable across a session and use a fresh transport key when switching user identities. For a walkthrough, see [How-to: Transport Key Authorization](/how-to/transport-key-authorization).
+
+### `ClientAuthorizationOptions`
+
+`ClientAuthorizationOptions` and `AuthorizationDescriptionContext` are exported types from `@contextvm/sdk`.
+
+| Option | Type | Default | Description |
+| --- | --- | --- | --- |
+| `signer` | `NostrSigner` | — (required) | User identity signer that signs the kind `27519` event (NIP-07, NIP-46 or custom). |
+| `identityPubkey` | `string` | `signer.getPublicKey()` | Expected `pubkey` on the signer's returned event. Mismatched events are discarded. |
+| `lifetimeSeconds` | `number` | `3600` | Requested lifetime (`exp - created_at`), capped by `max_lifetime` from `-32044` or `authorization_max_lifetime`. |
+| `proactive` | `boolean` | `false` | Authorize via an internal `ping` before sending the first unauthenticated request instead of waiting for `-32044`. |
+| `describe` | `(ctx: AuthorizationDescriptionContext) => string` | built-in description | Builds the `content` string shown by signers. `ctx` has `serverPubkey`, optional `serverName` (learned from server tags including a first `-32044`), and `exp`. |
+| `isDeclineError` | `(error: unknown) => boolean` | regex match for reject/deny/decline/cancel/refuse | Distinguishes user refusal (latches until `authorize()`) from transient signer failure (30s cooldown). |
+| `allowPlaintext` | `boolean` | `false` | Permit attaching the tag when `encryptionMode` is `EncryptionMode.DISABLED`. Publishing the tag unencrypted exposes the identity↔transport link. |
+
+### Methods
+
+| Method | Return type | Description |
+| --- | --- | --- |
+| `authorize()` | `Promise<boolean>` | Resets decline/cooldown state and runs (or joins) one authorization round now. Throws if `authorization` is not configured. |
+| `hasAuthorization()` | `boolean` | Whether the client holds an accepted authorization that has not reached `exp`. |
+| `getServerAuthorizationSupport()` | `AuthorizationSupport \| undefined` | Learned `support_authorization` value (`'required'`, `'optional'`, or `undefined` if never advertised). |
+
+### Behavior rules
+
+- Without `proactive`, requests are sent normally until a `-32044` arrives. Concurrent `-32044` rejections share one signer prompt; the grant is presented on an internal `ping` and each waiting request is retried once without the tag under a fresh internal JSON-RPC id (restored on the response delivered to the MCP client).
+- Any response on `ping` other than `-32044` confirms the binding. Only a `-32044` response, send failure or timeout (`DEFAULT_TIMEOUT_MS`) fails a presentation.
+- `runRound` uses a strictly increasing `created_at` per attempt so re-authorizing in the same second produces a distinct Nostr event ID. Presentations older than the freshness window after signing are discarded and not sent.
+- After a failed/timed-out presentation or stale-approval discard, prompts pause for 30 seconds; after an explicit refusal, prompts pause until `authorize()` is called.
+- At most one retry per request: if the retried request also receives `-32044`, that error is delivered to the caller.
+- A binding renews in the background once 80% of its lifetime has elapsed (and not while paused or already renewing).
+- In `isStateless: true` mode, `initialize` is emulated locally and never reaches the server, so a binding starts on the first real request's `-32044`, `proactive` mode, or `authorize()`. Before a CEP-22 oversized request starts on an unbound client with `authorization` configured, the transport attempts to establish a binding via a regular request and aborts the oversized send if that fails.
+- `withClientPayments(transport)` does not forward `authorize()` or `hasAuthorization()`; call them on the underlying `NostrClientTransport` reference. Automatic `-32044` retries continue to work inside it.
 
 ## Progress Tokens and Request-Scoped Transport Features
 

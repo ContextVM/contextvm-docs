@@ -21,6 +21,7 @@ The ContextVM protocol defines several Nostr event kinds for different types of 
 | `RESOURCES_LIST_KIND`         | 11318 | A replaceable event for listing a server's available resources.               |
 | `RESOURCETEMPLATES_LIST_KIND` | 11319 | A replaceable event for listing a server's available resource templates.      |
 | `PROMPTS_LIST_KIND`           | 11320 | A replaceable event for listing a server's available prompts.                 |
+| `TRANSPORT_AUTHORIZATION_KIND` | 27519 | The kind of a [CEP-75](/reference/ceps/cep-75) transport key authorization event. |
 
 ## Nostr Tags
 
@@ -37,6 +38,9 @@ The SDK defines an object `NOSTR_TAGS` that contains constants for the various N
 | `ABOUT`                        | `about`                        | A tag for providing a short description of a server.                   |
 | `SUPPORT_ENCRYPTION`           | `support_encryption`           | A tag indicating that a server supports end-to-end encryption.         |
 | `SUPPORT_ENCRYPTION_EPHEMERAL` | `support_encryption_ephemeral` | A tag indicating support for ephemeral gift wraps (kind 21059).        |
+| `AUTHORIZATION`                | `authorization`               | Carries a serialized CEP-75 authorization event on kind `25910` requests. |
+| `SUPPORT_AUTHORIZATION`        | `support_authorization`       | CEP-75 discovery tag advertising `'required'` or `'optional'` support. |
+| `AUTHORIZATION_MAX_LIFETIME`   | `authorization_max_lifetime`  | CEP-75 discovery tag for the server's maximum authorization lifetime.  |
 
 ## Announcement Methods
 
