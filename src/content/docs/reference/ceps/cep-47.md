@@ -34,14 +34,14 @@ A redirect is a JSON-RPC error response with a ContextVM-specific error code, ca
 
 ### Redirect Error
 
-When a server redirects a request, it MUST return a JSON-RPC error response with code `-32044` and message `Redirect`.
+When a server redirects a request, it MUST return a JSON-RPC error response with code `-32045` and message `Redirect`.
 
 ```json
 {
   "jsonrpc": "2.0",
   "id": 2,
   "error": {
-    "code": -32044,
+    "code": -32045,
     "message": "Redirect",
     "data": {
       "target": "<64-char-lowercase-hex-pubkey>",
@@ -61,14 +61,14 @@ When a server redirects a request, it MUST return a JSON-RPC error response with
 | ----- | -------- | ---- | ----------- |
 | `target` | Yes | string | 64-character lowercase hex public key of the server that should handle the request. npub/nprofile are not used: nprofile carries inline relay hints, which would duplicate the `relays` field. |
 | `relays` | No | string[] | Inline relay hints where `target` is reachable. Absent ⇒ the client discovers relays via CEP-17 (kind `10002`) for `target`. |
-| `instructions` | No | string | Human- or agent-readable guidance, mirroring the convention in CEP-8. The routing signal is the error code `-32044`; `instructions` is advisory and MUST NOT be parsed for routing logic. |
+| `instructions` | No | string | Human- or agent-readable guidance, mirroring the convention in CEP-8. The routing signal is the error code `-32045`; `instructions` is advisory and MUST NOT be parsed for routing logic. |
 | `_meta` | No | object | Extension namespace, mirroring CEP-8. Unknown `_meta` fields MUST be ignored. |
 
 The error is delivered in a kind `25910` event signed by the server the client addressed, with an `e` tag referencing the original request event, exactly like a normal response.
 
 ### Server Behavior
 
-A server emits `-32044` whenever its own policy decides to redirect. There is no capability negotiation and no branching on what the client supports: a server configured to redirect simply redirects. A server that does not redirect never emits the error.
+A server emits `-32045` whenever its own policy decides to redirect. There is no capability negotiation and no branching on what the client supports: a server configured to redirect simply redirects. A server that does not redirect never emits the error.
 
 A server SHOULD NOT redirect to its own public key. A self-redirect can only produce a futile cycle that consumes the client's hop budget; clients follow the redirect directive uniformly (they do not special-case a `target` equal to the current server), so the hop cap is the only loop bound.
 
@@ -76,7 +76,7 @@ A server MUST NOT emit a redirect for a request that has an active [CEP-41](/ref
 
 ### Client Behavior
 
-On receiving a `-32044` error, a client that understands it:
+On receiving a `-32045` error, a client that understands it:
 
 1. Re-issues the same request (same `method` and `params`) to `target`, on `relays` if provided, otherwise on relays discovered via CEP-17.
 2. Treats `target` as the server for subsequent requests in that session.
@@ -87,9 +87,9 @@ If `target` is unreachable, the client SHOULD surface the redirect as an error t
 
 A client MUST cap the length of redirect chains it follows for a single original request (for example, at most 5 consecutive redirects for the same original request) to prevent loops or amplification. The cap is scoped per original request, not per session: independent requests that each receive one redirect do not count against each other. Once the cap is reached, the client MUST surface the final redirect as an error rather than follow it further.
 
-If a client receives a `-32044` for a request that still has an active [CEP-41](/reference/ceps/cep-41) stream (the server did not terminate it first), the client SHOULD treat that stream as failed — release its local stream state (the `progressToken` and any buffered fragments) and surface the failure to the caller — then follow the redirect normally; the re-issued request starts a fresh stream on `target`. A stricter client MAY refuse to follow a redirect from a server that has just violated the protocol.
+If a client receives a `-32045` for a request that still has an active [CEP-41](/reference/ceps/cep-41) stream (the server did not terminate it first), the client SHOULD treat that stream as failed — release its local stream state (the `progressToken` and any buffered fragments) and surface the failure to the caller — then follow the redirect normally; the re-issued request starts a fresh stream on `target`. A stricter client MAY refuse to follow a redirect from a server that has just violated the protocol.
 
-A client that does not recognize `-32044` surfaces it as an ordinary JSON-RPC error. This is safe degradation, not silent failure.
+A client that does not recognize `-32045` surfaces it as an ordinary JSON-RPC error. This is safe degradation, not silent failure.
 
 ### Session Ownership
 
@@ -111,7 +111,7 @@ This CEP is additive and introduces no breaking changes:
 
 - No new event kind is introduced; redirects are normal kind `25910` responses.
 - Servers that do not redirect are unaffected.
-- Clients that do not understand `-32044` surface it as a normal error and are no worse off than with any other server refusal.
+- Clients that do not understand `-32045` surface it as a normal error and are no worse off than with any other server refusal.
 
 ## Dependencies
 
