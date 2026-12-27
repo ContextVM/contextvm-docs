@@ -67,8 +67,8 @@ export interface NostrServerTransportOptions extends BaseNostrTransportOptions {
 - **`isPubkeyAllowed`**: (Optional) A dynamic authorization callback that receives a client public key and returns `true` to allow the connection. Can be async. When used with `allowedPublicKeys`, both checks must pass (AND logic).
 - **`excludedCapabilities`**: (Optional) A list of capabilities that are excluded from public key whitelisting requirements. This allows certain operations from disallowed public keys, enhancing security policy flexibility while maintaining backward compatibility.
 - **`isCapabilityExcluded`**: (Optional) A dynamic capability exclusion callback that receives a capability exclusion pattern and returns `true` to bypass pubkey authorization for that capability. Can be async. Evaluated after static `excludedCapabilities`.
-- **`injectClientPubkey`**: (Optional) If `true`, the transport will inject the client's public key into the `_meta` field of requests passed to the underlying server. Defaults to `false`.
-- **`injectRequestEventId`**: (Optional) If `true`, the transport will inject the inbound Nostr request event ID into the `_meta` field of incoming request messages. This enables middleware and tools to access the original Nostr event that triggered the request, including the event's pubkey and full event data through `getNostrRequestEvent()`. Defaults to `false`.
+- **`injectClientPubkey`**: (Optional) If `true`, the transport will inject the client's public key into the `params._meta` field of requests passed to the underlying server. Defaults to `false`.
+- **`injectRequestEventId`**: (Optional) If `true`, the transport will inject the inbound Nostr request event ID into the `params._meta` field of incoming request messages. This enables middleware and tools to access the original Nostr event that triggered the request, including the event's pubkey and full event data through `getNostrRequestEvent()`. Defaults to `false`.
 
 ## CEP-23 Server Profile Publication
 
@@ -410,8 +410,8 @@ For lower-level hashing and verification utilities, see [Common Tool Schemas](/r
 1.  **`start()`**: When `mcpServer.connect()` is called, the transport connects to the relays and subscribes to events targeting the server's public key. If `isAnnouncedServer` is `true`, it publishes public announcement events. Independently, if `publishRelayList` is enabled, it also publishes relay-list metadata. If `profileMetadata` is configured, it publishes a CEP-23 `kind:0` profile event.
 2.  **Incoming Events**: The transport listens for events from clients. For each client, it maintains a `ClientSession`.
 3.  **Request Handling**: When a valid request is received from an authorized client, the transport forwards it to the `McpServer`'s internal logic via the `onmessage` handler. It replaces the request's original ID with the unique Nostr event ID to prevent ID collisions between different clients.
-    - If `injectClientPubkey` is enabled, the client's public key is injected into the request's `_meta` field before being passed to the server.
-    - If `injectRequestEventId` is enabled, the inbound Nostr event ID is injected into `_meta.requestEventId`, allowing tools and middleware to retrieve the full event via `getNostrRequestEvent()`.
+    - If `injectClientPubkey` is enabled, the client's public key is injected into the request's `params._meta` field before being passed to the server.
+    - If `injectRequestEventId` is enabled, the inbound Nostr event ID is injected into `params._meta.requestEventId`, allowing tools and middleware to retrieve the full event via `getNostrRequestEvent()`.
 4.  **Response Handling**: When the `McpServer` sends a response, the transport's `send()` method is called. The transport looks up the original request details from the client's session, restores the original request ID, and sends the response back to the correct client, referencing the original event ID.
 5.  **Discoverability publication**: Public announcement events (kinds 11316-11320) are controlled by `isAnnouncedServer`. Relay-list metadata (`kind:10002`) is controlled independently by `publishRelayList`. Profile metadata (`kind:0`) is controlled independently by `profileMetadata`.
 
@@ -476,12 +476,12 @@ The capability exclusion feature provides enhanced security policy flexibility b
 
 ## Client Public Key Injection
 
-When the `injectClientPubkey` option is enabled, the transport injects the client's public key into the `_meta` field of requests passed to the underlying MCP server. This enables servers to access client identification information for authentication, authorization, and enhanced integration purposes.
+When the `injectClientPubkey` option is enabled, the transport injects the client's public key into the `params._meta` field of requests passed to the underlying MCP server. This enables servers to access client identification information for authentication, authorization, and enhanced integration purposes.
 
 ### How It Works
 
 1. When a request is received from a client, the transport extracts the client's public key from the Nostr event
-2. The transport embeds the `clientPubkey` field in the message's `_meta` field
+2. The transport embeds the `clientPubkey` field in the request's `params._meta` object
 3. The modified request is then passed to the underlying server
 
 The injected metadata follows this structure:
@@ -493,11 +493,11 @@ The injected metadata follows this structure:
   "method": "tools/call",
   "params": {
     "name": "example_tool",
-    "arguments": {}
-  },
-  "_meta": {
-    "clientPubkey": "<client-public-key-hex>",
-    "requestEventId": "<nostr-event-id-hex>"
+    "arguments": {},
+    "_meta": {
+      "clientPubkey": "<client-public-key-hex>",
+      "requestEventId": "<nostr-event-id-hex>"
+    }
   }
 }
 ```
@@ -512,7 +512,7 @@ The injected metadata follows this structure:
 
 ## Request Event ID Injection
 
-When the `injectRequestEventId` option is enabled, the transport injects the inbound Nostr request event ID into `_meta.requestEventId` on incoming request messages. Tool implementations can then use `getNostrRequestEvent()` to retrieve the full signed Nostr event, including the sender's pubkey and all event metadata.
+When the `injectRequestEventId` option is enabled, the transport injects the inbound Nostr request event ID into `params._meta.requestEventId` on incoming request messages. Tool implementations can then use `getNostrRequestEvent()` to retrieve the full signed Nostr event, including the sender's pubkey and all event metadata.
 
 ### Accessing the Full Request Event Inside a Tool
 

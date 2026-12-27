@@ -46,45 +46,53 @@ The CEP process begins with a new idea for the ContextVM protocol. It is highly 
 
 Each CEP must have an **CEP author** -- someone who writes the CEP using the style and format described below, shepherds the discussions in the appropriate forums, and attempts to build community consensus around the idea. The CEP author should first attempt to ascertain whether the idea is CEP-able. Posting to the ContextVM community forums (Nostr, Signal, GitHub Discussions) is the best way to go about this.
 
-**Important Note**: The CEP process uses both GitHub Issues and Pull Requests:
+**Important Note**: A GitHub Issue is optional in the CEP process:
 
-- **GitHub Issues** are used for discussion, review, and tracking the CEP proposal lifecycle
-- **Pull Requests** are normally used for Standards Track CEPs to contain the actual CEP document and specification changes
+- **Pull Requests** contain the CEP document and specification changes, and serve as the primary place for proposal review and lifecycle tracking.
+- **GitHub Issues**, when opened, are used for discussion, review, and tracking the CEP proposal lifecycle. Discussion can happen on the Pull Request, on a linked issue, or in the community forums.
+
+### CEP Numbering
+
+- If a CEP has a tracking GitHub Issue, the CEP number is the GitHub Issue number.
+- If a CEP has no tracking issue, the CEP number is the Pull Request number.
+- Maintainers may also agree to assign or keep a specific number (for example, one already referenced by external implementations) instead of the issue or Pull Request number. Once assigned, a CEP number stays stable even if the proposal is renamed or moved.
 
 ### CEP Workflow
 
-CEPs should be submitted as a GitHub Issue in the [ContextVM-docs repository](https://github.com/ContextVM/contextvm-docs). The standard CEP workflow varies slightly depending on the CEP type:
+CEPs are submitted as a Pull Request in the [ContextVM-docs repository](https://github.com/ContextVM/contextvm-docs), optionally accompanied by a GitHub Issue. The standard CEP workflow varies slightly depending on the CEP type:
 
 #### For Standards Track CEPs
 
-1. You, the CEP author, create a [well-formatted](#cep-format) GitHub Issue with the `CEP` and `proposal` tags. The CEP number is the same as the GitHub Issue number, the two can be used interchangeably.
-2. **Simultaneously**, create a Pull Request that adds a markdown document draft in the `ceps` directory. This PR should contain the focused specification sections following the [CEP Format](#cep-format) structure. Link to this PR in your GitHub Issue.
+1. You, the CEP author, create a Pull Request that adds a markdown document draft in `src/content/docs/reference/ceps/` and registers it in the sidebar of `astro.config.mjs`, following the [CEP Format](#cep-format) structure. Ensure the CEP number is in the title and apply the `proposal` label.
+2. **Optionally**, create a [well-formatted](#cep-format) GitHub Issue with the `proposal` label for discussion and link it to the Pull Request.
 
-**Important**: The GitHub Issue and Pull Request serve different purposes and contain different content:
+**Important**: When a GitHub Issue is used, it and the Pull Request serve different purposes and contain different content:
 
 - **GitHub Issue**: Initially contains the comprehensive CEP proposal including all sections (abstract, motivation, rationale, specification, security implications, etc.). This is where community discussion happens. Once a Pull Request is opened, the specification section in the issue should be replaced with a link to the PR to avoid redundancy.
-- **Pull Request**: Contains only the specification-related sections (abstract, specification, backwards compatibility, reference implementation, and dependencies) that will become part of the final specification document. The PR should focus exclusively on technical specification content.
+- **Pull Request**: Contains the specification-related sections (abstract, specification, backwards compatibility, reference implementation, and dependencies) that will become part of the final specification document.
+
+When there is no GitHub Issue, the Pull Request contains **all** sections (including motivation, rationale, and security implications) so the document remains self-contained.
 
 3. Find a Maintainer to sponsor your proposal. Maintainers will regularly go over the list of open proposals to determine which proposals to sponsor. You can tag relevant maintainers in your proposal.
-4. Once a sponsor is found, the GitHub Issue is assigned to the sponsor. The sponsor will add the `draft` tag.
-5. The sponsor will informally review both the Issue and the Pull Request, and may request changes based on community feedback. When ready for formal review, the sponsor will add the `in-review` tag.
-6. After the `in-review` tag is added, the CEP enters formal review by the Maintainers. The CEP may be accepted, rejected, or returned for revision.
-7. If the CEP has not found a sponsor within three months, Maintainers may close the CEP as `dormant`.
+4. Once a sponsor is found, the Pull Request (and the issue, if one exists) is assigned to the sponsor. The sponsor will add the `draft` label.
+5. The sponsor will informally review the proposal and may request changes based on community feedback. When ready for formal review, the sponsor will add the `in-review` label.
+6. After the `in-review` label is added, the CEP enters formal review by the Maintainers. The CEP may be accepted, rejected, or returned for revision.
+7. If the CEP has not found a sponsor within three months, Maintainers may close it as `dormant`.
 
 #### For Informational and Process CEPs
 
-1. You, the CEP author, create a [well-formatted](#cep-format) GitHub Issue with the `CEP` and `proposal` tags. The CEP number is the same as the GitHub Issue number, the two can be used interchangeably.
+1. You, the CEP author, create a Pull Request (or, if you prefer discussion first, a GitHub Issue) with the `proposal` label. If both exist, link them to each other and ensure the CEP number is in the title.
 2. Find a Maintainer to sponsor your proposal. Maintainers will regularly go over the list of open proposals to determine which proposals to sponsor. You can tag relevant maintainers in your proposal.
-3. Once a sponsor is found, the GitHub Issue is assigned to the sponsor. The sponsor will add the `draft` tag, ensure the CEP number is in the title, and assign a milestone.
-4. The sponsor will informally review the proposal and may request changes based on community feedback. When ready for formal review, the sponsor will add the `in-review` tag.
-5. After the `in-review` tag is added, the CEP enters formal review by the Maintainers. The CEP may be accepted, rejected, or returned for revision.
-6. If the CEP has not found a sponsor within three months, Maintainers may close the CEP as `dormant`.
+3. Once a sponsor is found, the Pull Request (or issue) is assigned to the sponsor. The sponsor will add the `draft` label and assign a milestone.
+4. The sponsor will informally review the proposal and may request changes based on community feedback. When ready for formal review, the sponsor will add the `in-review` label.
+5. After the `in-review` label is added, the CEP enters formal review by the Maintainers. The CEP may be accepted, rejected, or returned for revision.
+6. If the CEP has not found a sponsor within three months, Maintainers may close it as `dormant`.
 
 ### CEP Format
 
-Each CEP should have the following parts. For Standards Track CEPs, these sections are distributed between the GitHub Issue and Pull Request as described below:
+Each CEP should have the following parts. When a GitHub Issue is used for a Standards Track CEP, these sections are distributed between the issue and the Pull Request as described below. When no issue is used, the Pull Request contains all of them:
 
-#### GitHub Issue Content (for discussion and review):
+#### GitHub Issue Content (when an issue is used, for discussion and review):
 
 1. **Preamble** -- A short descriptive title, the names and contact info for each author, the current status.
 2. **Abstract** -- A short (~200 word) description of the technical issue being addressed.
@@ -93,16 +101,16 @@ Each CEP should have the following parts. For Standards Track CEPs, these sectio
 5. **Security Implications** -- If there are security concerns in relation to the CEP, those concerns should be explicitly written out to make sure reviewers of the CEP are aware of them.
 6. **Specification** -- Initially, this section should contain the technical specification describing syntax and semantics of any new protocol feature. Once a Pull Request is opened, this section should be replaced with a link to the PR to avoid duplication.
 
-#### Pull Request Content (for specification - Standards Track CEPs only):
+#### Pull Request Content (all sections when there is no issue; specification sections when an issue exists):
 
 1. **Preamble** -- A short descriptive title, the names and contact info for each author, the current status.
-2. **Abstract** - A short (~200 word) description of the technical issue being addressed (can reference the Issue for full details)
+2. **Abstract** - A short (~200 word) description of the technical issue being addressed (can reference the Issue for full details when an issue exists)
 3. **Specification** - The technical specification should describe the syntax and semantics of any new protocol feature. The specification should be detailed enough to allow competing, interoperable implementations. For Standards Track CEPs, this should include the actual changes to the specification files in the Pull Request.
 4. **Backward Compatibility** - All CEPs that introduce backward incompatibilities must include a section describing these incompatibilities and their severity. The CEP must explain how the author proposes to deal with these incompatibilities.
 5. **Dependencies** - For Standards Track CEPs, this section should list any CEPs that this proposal depends on. Each dependency should be listed with its CEP number and a brief description of how it relates to the current proposal. This helps maintain a clear dependency map and ensures proper implementation order.
 6. **Reference Implementation** - The reference implementation must be completed before any CEP is given status "Final", but it need not be completed before the CEP is accepted. While there is merit to the approach of reaching consensus on the specification and rationale before writing code, the principle of "rough consensus and running code" is still useful when it comes to resolving many discussions of protocol details.
 
-**Important**: Once a Pull Request is open, the GitHub Issue's "Specification" section should be updated to simply link to the PR. This ensures the technical specification is maintained in a single location (the PR) while keeping the issue focused on discussion and consensus building.
+**Important**: When a GitHub Issue is open alongside a Pull Request, the issue's "Specification" section should be updated to simply link to the PR. This ensures the technical specification is maintained in a single location (the PR) while keeping the issue focused on discussion and consensus building.
 
 ### Main Specification Integration
 
