@@ -164,6 +164,8 @@ authorization: {
 ```
 
 > **Wrapper note:** `withClientPayments(transport)` wraps the transport in a plain object and does not forward `authorize()` / `hasAuthorization()`. Automatic `-32044` handling still works inside the underlying transport, but keep a reference to `transport` itself when you need those methods.
+>
+> **`NostrMCPProxy` note:** `NostrMCPProxy` builds `withClientPayments(new NostrClientTransport(options.nostrTransportOptions))` internally and keeps it private. `nostrTransportOptions.authorization` works for `proactive: true` and reactive `-32044` flows, but you cannot call `transport.authorize()` through the proxy — after a user decline, prompts stay paused until the proxy restarts. Construct `NostrClientTransport` yourself if you need an explicit sign-in button.
 
 ## Important rules and limits
 
