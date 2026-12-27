@@ -49,6 +49,7 @@ The authorization event is a Nostr Web Token (NWT) with additional required clai
   "created_at": 1765300000,
   "content": "Allow this app to use Weather Server as you until 2025-12-10 17:06 UTC",
   "tags": [
+    ["typ", "cep-75"],
     ["aud", "<server-pubkey>"],
     ["cnf", "<transport-pubkey>"],
     ["exp", "1765386400"]
@@ -60,6 +61,7 @@ The authorization event is a Nostr Web Token (NWT) with additional required clai
 
 | Tag     | Requirement       | Meaning                                                                                                                                                                                                                                                                 |
 | ------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `typ`   | MUST, exactly one | Literal string `cep-75`. Explicitly identifies this CEP's profile of kind `27519` (as in RFC 8725 §3.11) so tokens from other NWT profiles are not accepted. NWT does not register `typ`; this CEP defines it.                                                          |
 | `aud`   | MUST, exactly one | Hex pubkey of the server the user authorizes the transport key to use.                                                                                                                                                                                                  |
 | `cnf`   | MUST, exactly one | Hex pubkey of the transport key that may act for the user. This is the JWT confirmation claim (RFC 7800). JWT carries a key object (`jwk`, `jkt`); in Nostr the pubkey is the key, so the value is the pubkey itself. NWT does not register `cnf`; this CEP defines it. |
 | `exp`   | MUST, exactly one | Expiry of the authorization, as a Unix timestamp string.                                                                                                                                                                                                                |
@@ -68,7 +70,7 @@ The authorization event is a Nostr Web Token (NWT) with additional required clai
 - `content` is the client's human-readable description, for the user, of what the authorization is for. It SHOULD include the server's name when the client knows it and the expiry. It is informational: servers do not interpret it.
 - Clients SHOULD request the shortest lifetime that suits the session. Clients MUST NOT omit `exp`, even though NWT allows it.
 - The issuance time is the event's `created_at`. This CEP does not use the NWT claims `iat`, `nbf`, `iss` and `sub`.
-- Servers MUST reject an event that carries any tag other than `aud`, `cnf`, `exp` and `scope`, unless a CEP the server implements defines it. A server that does not implement a scopes extension MUST reject an event with any `scope` tag. Both rules keep a restriction the server does not understand from silently becoming an unrestricted binding.
+- Servers MUST reject an event that carries any tag other than `typ`, `aud`, `cnf`, `exp` and `scope`, unless a CEP the server implements defines it. A server that does not implement a scopes extension MUST reject an event with any `scope` tag. Both rules keep a restriction the server does not understand from silently becoming an unrestricted binding.
 
 ### Requesting Authorization from the User
 
@@ -80,7 +82,7 @@ The client obtains an authorization event before it needs to act for the user, e
    - NIP-07: `window.nostr.signEvent(template)`.
    - NIP-46: a `sign_event` request. Clients SHOULD ask for the narrow permission `sign_event:27519` when connecting.
    - Sandboxed napplets whose only signing path is publishing (for example NAP-OUTBOX) MAY publish the template and use the signed event from the result. Kind `27519` is in the NIP-01 ephemeral range, so relays do not store it. However, publishing sends the identity, `aud` and `cnf` in plaintext to the relays, and to anyone subscribed to them, before the client can encrypt anything. Clients MUST NOT use a publishing signing path unless the user explicitly accepts that disclosure, the same as for plaintext `authorization` tags (see [Presenting the Authorization Event](#presenting-the-authorization-event)). Clients SHOULD prefer a signing path that does not publish.
-4. The client MUST check that the returned event is signed by the expected identity and that its `aud`, `cnf` and `exp` tags are the ones it requested. Otherwise the client MUST discard it.
+4. The client MUST check that the returned event is signed by the expected identity, that its `typ` tag is `cep-75` and that its `aud`, `cnf` and `exp` tags are the ones it requested. Otherwise the client MUST discard it.
 5. If the user declines, the client MUST NOT retry without further user action, and continues unauthorized or reports the failure.
 
 A client SHOULD use the existing binding while it is valid and SHOULD renew shortly before `exp` if the session continues. Clients MUST obtain a separate authorization for each server and transport key pair.
@@ -135,7 +137,7 @@ JSON-RPC forbids error responses to notifications, so a server cannot ask for au
 
 The server transport verifies the authorization event before dispatching the carrying message to the MCP server. The event is valid only if all of the following hold:
 
-1. The `id` and `sig` verify, and `kind` is `27519`.
+1. The `id` and `sig` verify, `kind` is `27519`, and there is exactly one `typ` tag with value `cep-75`.
 2. There is exactly one `aud` tag, and it equals the server's own pubkey.
 3. There is exactly one `cnf` tag, and it equals the `pubkey` of the kind `25910` event that carries the `authorization` tag.
 4. There is exactly one `exp` tag. `exp` is later than `created_at` and later than the server's current time, and `exp` minus `created_at` does not exceed the server's maximum lifetime.
@@ -221,7 +223,7 @@ On receiving `-32044`, a client that can ask the user for authorization:
 
 Clients MUST retry each logical request with fresh authorization at most once. If the retry returns `-32044`, the client MUST pass the error to its caller without prompting again. If signer approval took longer than the freshness window, the client SHOULD report the failure and SHOULD NOT present the event.
 
-Clients SHOULD coalesce concurrent `-32044` responses for the same server and transport key into one signer prompt. When the session permits it, the client SHOULD send the `authorization` tag on a cheap request such as `ping` so a slow operation does not delay the queue. Otherwise it retries one waiting request with the tag. A successful result confirms the binding. The client then retries each remaining request once without the tag. If the carrying request fails, the client returns the error to the waiting callers without prompting again.
+Clients SHOULD coalesce concurrent `-32044` responses for the same server and transport key into one signer prompt. When the session permits it, the client SHOULD send the `authorization` tag on a cheap request such as `ping` so a slow operation does not delay the queue. Otherwise it retries one waiting request with the tag. Any response other than `-32044` confirms the binding. The client then retries each remaining request once without the tag. If the carrying request fails with `-32044` or a transport error, the client returns the error to the waiting callers without prompting again.
 
 Servers MUST use `-32044` only when the transport key has no valid authorization, or when the request carried an `authorization` tag that failed verification (see [Server Verification](#server-verification)). A request from an authorized user who is not permitted by the application's own rules (roles, accounts, ownership) to perform the operation is an application error and MUST NOT use `-32044`.
 
