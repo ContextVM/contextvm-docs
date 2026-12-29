@@ -210,6 +210,8 @@ Rules:
 - Receivers SHOULD enforce a local maximum nonce size of `64 bytes` and MAY reject, ignore, or abort on oversized nonces.
 - `ping` carries no stream payload.
 
+MCP `2026-07-28` removed the MCP `ping` method. That does not affect these stream frames.
+
 #### `pong` Frame
 
 The `pong` frame acknowledges a received `ping` for the active stream.

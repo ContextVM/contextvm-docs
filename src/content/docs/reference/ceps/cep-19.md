@@ -31,10 +31,10 @@ This CEP is **not a breaking change**. Implementations may continue using kind `
 
 Servers that support ephemeral gift wraps MUST advertise support by including the `support_encryption_ephemeral` tag in either:
 
-- Server initialization responses, and/or
+- Server initialization or `server/discover` responses, and/or
 - Public server announcements (see CEP-6).
 
-Servers SHOULD also include this tag on the first direct server-to-client message sent in a session when that message does not itself carry the initialize result. This keeps support discovery available to stateless clients that never observe a real initialize handshake and aligns with the session-scoped first-message exchange described in CEP-35.
+Servers SHOULD also include this tag on the first direct server-to-client message sent in a session when that message does not itself carry the initialize or `server/discover` result. This keeps support discovery available to stateless clients that never observe a real initialize handshake and aligns with the session-scoped first-message exchange described in CEP-35.
 
 Example (tags only):
 
